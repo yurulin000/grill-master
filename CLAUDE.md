@@ -4,6 +4,15 @@
 - 沒有寫程式經驗，請用淺白、非技術的說明，重要決定先解釋再做。
 - 回覆用繁體中文。
 
+## GitHub
+- repo：https://github.com/yurulin000/grill-master （公開）
+- **這個專案用 `yurulin000` / `yuru@iluniva.com` 帳號**（跟潛水艇、苦艾的 nakedwind 不同，
+  已用 `git config` 設在這個資料夾的 local 設定裡，不影響其他專案）。
+- 電腦上已安裝 GitHub CLI（gh），已登入 yurulin000。
+- **上傳由 Claude 用 gh CLI 處理**，作者不自己推。作者的 GitHub Desktop 維持登入
+  nakedwind（給潛水艇、苦艾用），兩邊各自記登入狀態，不會互相干擾。
+- 作者說「幫我推上去」＝ git add -A + commit + push。
+
 ## 規格
 - 單一 `index.html`（HTML + CSS + JS 全寫在一起），跟「潛水艇」專案同一套架構。
 - 舞台固定 **1080 x 1920（直式）**，所有元素用這個座標系的 px 定位，
