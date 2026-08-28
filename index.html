@@ -3,611 +3,2142 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>中秋烤肉大亨</title>
+<title>GRILL MASTER 中秋烤肉大亨</title>
 <style>
-  /* ===== 基本設定：整頁不捲動、深夜底色 ===== */
+  /* =========================================================================
+     全部座標都是「1080 x 1920 設計稿座標」，位置是從 PNG 圖層直接量出來的。
+     整張畫布匯出的圖層（BG / logo / 按鈕 / 架上食材）一律貼在 left:0; top:0。
+     ========================================================================= */
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body {
-    width:100%; height:100%;
-    overflow:hidden;
-    background:#0b0a14;
-    touch-action:manipulation;
+    width:100%; height:100%; overflow:hidden;
+    background:#000;
+    touch-action:none;                 /* 手機拖曳時不要跟著捲畫面 */
     font-family:"Segoe UI","Microsoft JhengHei",Arial,sans-serif;
     user-select:none;
   }
+  img { display:block; pointer-events:none; }
 
-  /* ===== 舞台：固定 1080x1920 座標系統，再由 JS 整體縮放到符合螢幕 =====
-     （跟「潛水艇」專案同一套做法：所有元素都用這個座標系的 px 定位） */
+  /* ===== 舞台：固定 1080x1920，再由 JS 整體縮放（同潛水艇專案） ===== */
   #stage {
     position:absolute;
     width:1080px; height:1920px;
     left:50%; top:50%;
     transform-origin:center center;
     overflow:hidden;
-    background:linear-gradient(180deg,#0d1030 0%,#1b1436 45%,#2a1524 78%,#3a1a18 100%);
+    background:#0e1226;
+  }
+  .layer { position:absolute; left:0; top:0; width:1080px; height:1920px; }
+
+  /* ===== 左上：帳號 / 餘額框 ===== */
+  #accountBox {
+    position:absolute; left:8px; top:16px; width:378px; height:92px; z-index:30;
+    border:2px solid rgba(150,175,220,.55); border-radius:10px;
+    background:rgba(8,14,36,.35);
+    padding:4px 14px 4px 62px; color:#fff;
+  }
+  #accountBox .arrow {
+    position:absolute; left:22px; top:32px;
+    width:0; height:0; border-left:19px solid transparent; border-right:19px solid transparent;
+    border-top:23px solid #fff;
+  }
+  #accountName { font-size:30px; font-weight:700; letter-spacing:1px; }
+  #accountCash { font-size:34px; font-weight:800; }
+
+  /* ===== 食材架六格（量到的位置：left = 30/203/377/550/723/896, top 369, 159x158） =====
+     架上的食材圖是整張畫布圖層，這裡只是「拖曳起點＋光暈」 */
+  .cell {
+    position:absolute; top:369px; width:159px; height:158px; z-index:12;
+    border-radius:18px; cursor:grab;
+    transition:box-shadow .18s, background .18s;
+  }
+  .cell.onGrill {                       /* 這樣食材正在烤網上 */
+    box-shadow:inset 0 0 0 5px rgba(255,225,140,.95), 0 0 34px 8px rgba(255,180,60,.75);
+    background:rgba(255,180,70,.14);
+  }
+  .cell.hint { animation:cellHint 1.6s ease-in-out infinite; }
+  @keyframes cellHint{
+    0%,100%{ box-shadow:inset 0 0 0 0 rgba(255,225,140,0); }
+    50%    { box-shadow:inset 0 0 0 5px rgba(255,225,140,.6), 0 0 26px 6px rgba(255,180,60,.45); }
+  }
+  /* 食材價格標籤（貼在每一格下緣） */
+  .priceTag {
+    position:absolute; left:50%; bottom:6px; transform:translateX(-50%);
+    padding:3px 14px; border-radius:14px; white-space:nowrap;
+    background:rgba(20,10,4,.82); border:2px solid rgba(240,190,100,.75);
+    color:#ffd76a; font-size:24px; font-weight:900;
+    text-shadow:0 2px 3px rgba(0,0,0,.9);
+    pointer-events:none;
+  }
+  .cell.tooPoor .priceTag { color:#ff8f80; border-color:rgba(255,120,100,.7); }
+  .cell.tooPoor { opacity:.5; }
+
+  .shelfIcon { z-index:11; transition:opacity .2s, filter .2s; }
+  .shelfIcon.dim { opacity:.32; filter:grayscale(.65); }
+
+  /* ===== 拖曳中的殘影 ===== */
+  #ghost {
+    position:absolute; z-index:40; pointer-events:none;
+    transform:translate(-50%,-50%) scale(.62) rotate(-6deg);
+    filter:drop-shadow(0 18px 22px rgba(0,0,0,.6));
+    display:none;
+  }
+  #ghost.on { display:block; }
+  .fakeRaw #ghost { filter:drop-shadow(0 18px 22px rgba(0,0,0,.6)) saturate(.35) brightness(1.3) contrast(.88); }
+  #ghost img { max-width:640px; max-height:530px; }
+
+  /* 拖曳時烤網亮起來的提示框（位置＝烤網範圍） */
+  #dropZone {
+    position:absolute; left:70px; top:620px; width:945px; height:670px; z-index:10;
+    border-radius:22px; pointer-events:none;
+    box-shadow:inset 0 0 0 6px rgba(255,220,120,0), 0 0 0 0 rgba(255,180,60,0);
+    transition:box-shadow .2s, background .2s;
+    background:rgba(255,180,60,0);
+  }
+  #dropZone.hi {
+    box-shadow:inset 0 0 0 6px rgba(255,225,140,.9);
+    background:rgba(255,180,60,.16);
   }
 
-  /* ===== 夜空：月亮與雲 ===== */
-  #moon {
-    position:absolute; right:110px; top:100px;
-    width:200px; height:200px; border-radius:50%;
-    background:radial-gradient(circle at 35% 35%,#fffdf0,#ffe9a8 60%,#f4d074 100%);
-    box-shadow:0 0 60px 20px rgba(255,224,150,.35), 0 0 160px 60px rgba(255,210,120,.18);
+  /* ===== 烤網上的食材：生 / 熟 / 焦 三層疊著，用淡入淡出切換 ===== */
+  #foodStage {
+    position:absolute; left:60px; top:690px; width:960px; height:540px; z-index:14;
+    pointer-events:none;
   }
-  #moon::after{ /* 月亮上的暗斑 */
-    content:''; position:absolute; left:38%; top:30%;
-    width:42px; height:36px; border-radius:50%;
-    background:rgba(220,190,120,.45);
-    box-shadow:32px 38px 0 -6px rgba(220,190,120,.4), -16px 50px 0 -12px rgba(220,190,120,.35);
+  #foodWrap {
+    position:absolute; left:50%; top:50%;
+    transform:translate(-50%,-50%);
+    transition:transform .25s;
   }
-  .cloud {
-    position:absolute; height:46px; border-radius:40px;
-    background:rgba(255,255,255,.07);
-    filter:blur(6px);
-    animation:cloudMove 60s linear infinite;
+  #foodWrap.drop { animation:dropIn .45s ease-out; }
+  @keyframes dropIn{
+    0%  { transform:translate(-50%,-50%) scale(1.35); }
+    60% { transform:translate(-50%,-50%) scale(.93); }
+    100%{ transform:translate(-50%,-50%) scale(1); }
   }
-  .cloud.c1{ top:180px; left:-260px; width:320px; animation-duration:70s; }
-  .cloud.c2{ top:300px; left:-400px; width:220px; animation-duration:95s; animation-delay:-30s; }
-  @keyframes cloudMove{ from{ transform:translateX(0); } to{ transform:translateX(1500px); } }
+  #foodWrap.pop { transform:translate(-50%,-50%) scale(1.1); }
 
-  /* ===== 上方資訊列 ===== */
-  #topBar {
-    position:absolute; left:0; top:0; width:1080px; height:150px;
-    display:flex; align-items:center; justify-content:space-between;
-    padding:0 40px;
+  /* ===== 烤得剛好！夾起來的展示表演 ===== */
+  #foodWrap.win {
+    animation:foodWin 1.4s cubic-bezier(.2,1.35,.35,1) forwards;
+    filter:drop-shadow(0 0 26px rgba(255,214,130,.95))
+           drop-shadow(0 0 62px rgba(255,166,52,.75));
   }
-  #title { font-size:48px; font-weight:900; color:#ffd98a; text-shadow:0 4px 0 #7a3a12, 0 0 30px rgba(255,180,80,.5); letter-spacing:2px; }
-  #walletBox {
-    background:rgba(0,0,0,.45); border:3px solid #ffb347; border-radius:22px;
-    padding:10px 24px; text-align:right;
+  @keyframes foodWin{
+    0%  { transform:translate(-50%,-50%) scale(1); }
+    28% { transform:translate(-50%,-50%) scale(1.30); }
+    58% { transform:translate(-50%,-50%) scale(1.19); }
+    100%{ transform:translate(-50%,-50%) scale(1.22); }
   }
-  #walletBox .lbl { font-size:22px; color:#ffcf8a; }
-  #wallet { font-size:44px; font-weight:900; color:#fff2c4; }
+  /* 展示時食材本身也提亮一點 */
+  #foodWrap.win .foodLayer { filter:brightness(1.16) saturate(1.14) !important; }
 
-  /* ===== 食材選擇列 ===== */
-  #shelfWrap { position:absolute; left:0; top:165px; width:1080px; height:250px; }
-  #shelfTitle { font-size:26px; color:#ffd7a0; margin-left:44px; margin-bottom:8px; }
-  #shelf {
-    display:flex; gap:14px; padding:0 40px;
-    width:1080px; height:200px; overflow-x:auto; overflow-y:hidden;
+  /* 食材背後的光暈 */
+  #foodHalo {
+    position:absolute; left:50%; top:50%;
+    width:820px; height:820px; margin:-410px 0 0 -410px;
+    border-radius:50%; pointer-events:none; opacity:0;
+    mix-blend-mode:screen;
+    background:radial-gradient(circle,
+      rgba(255,244,200,.9) 0%, rgba(255,206,110,.55) 26%,
+      rgba(255,150,40,.25) 46%, rgba(255,120,20,0) 68%);
   }
-  #shelf::-webkit-scrollbar{ height:8px; }
-  #shelf::-webkit-scrollbar-thumb{ background:#7a4a20; border-radius:4px; }
-  .food-card {
-    flex:0 0 150px; height:186px;
-    background:linear-gradient(180deg,#3a2a20,#241812);
-    border:3px solid #8a5a2a; border-radius:20px;
-    display:flex; flex-direction:column; align-items:center; justify-content:center;
-    cursor:pointer; transition:transform .12s, border-color .12s, box-shadow .12s;
+  #foodHalo.on { animation:haloPop 1.5s ease-out forwards; }
+  @keyframes haloPop{
+    0%  { opacity:0;   transform:scale(.42); }
+    16% { opacity:1;   transform:scale(1.04); }
+    55% { opacity:.72; transform:scale(1); }
+    100%{ opacity:0;   transform:scale(1.28); }
   }
-  .food-card:active{ transform:scale(.94); }
-  .food-card .ico { font-size:62px; line-height:1; }
-  .food-card .nm  { font-size:26px; color:#ffe6bd; font-weight:700; margin-top:6px; }
-  .food-card .risk{ font-size:19px; margin-top:2px; }
-  .food-card.disabled { opacity:.32; pointer-events:none; }
 
-  /* ===== 烤爐 ===== */
-  #grill {
-    position:absolute; left:60px; top:440px;
-    width:960px; height:660px;
-    border-radius:40px;
-    background:linear-gradient(180deg,#2a2a2e,#141416);
-    border:8px solid #4a4a50;
-    box-shadow:0 0 80px 20px rgba(255,90,20,.25), inset 0 0 60px rgba(255,80,0,.25);
+  /* 往外擴散的光環 */
+  #foodRing {
+    position:absolute; left:50%; top:50%;
+    width:420px; height:420px; margin:-210px 0 0 -210px;
+    border-radius:50%; pointer-events:none; opacity:0;
+    border:7px solid rgba(255,235,165,.95);
+    box-shadow:0 0 34px rgba(255,190,80,.85), inset 0 0 34px rgba(255,190,80,.55);
   }
-  /* 炭火發光層 */
-  #coals {
-    position:absolute; left:22px; top:22px; right:22px; bottom:22px;
-    border-radius:26px;
-    background:radial-gradient(circle at 30% 70%, rgba(255,90,20,.55), transparent 45%),
-               radial-gradient(circle at 72% 40%, rgba(255,130,30,.5), transparent 42%),
-               radial-gradient(circle at 50% 88%, rgba(255,60,10,.45), transparent 40%),
-               #1a1210;
-    animation:coalGlow 2.6s ease-in-out infinite alternate;
+  #foodRing.on { animation:ringOut .95s ease-out forwards; }
+  @keyframes ringOut{
+    0%  { opacity:0; transform:scale(.32); }
+    14% { opacity:1; }
+    100%{ opacity:0; transform:scale(2.0); }
   }
-  @keyframes coalGlow{ from{ filter:brightness(.85);} to{ filter:brightness(1.2);} }
-  /* 烤網鐵條 */
-  #mesh {
-    position:absolute; left:22px; top:22px; right:22px; bottom:22px;
-    border-radius:26px; pointer-events:none;
-    background:repeating-linear-gradient(90deg, rgba(210,215,225,.5) 0 6px, transparent 6px 54px),
-               repeating-linear-gradient(0deg, rgba(180,185,195,.25) 0 5px, transparent 5px 110px);
-  }
-  /* 烤網上的 6 個格子 */
-  #slots {
-    position:absolute; left:40px; top:40px; right:40px; bottom:40px;
-    display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(2,1fr);
-    gap:18px; z-index:3;
-  }
-  .slot {
-    position:relative; border-radius:20px; overflow:visible;
-    border:3px dashed rgba(255,255,255,.13);
-    display:flex; flex-direction:column; align-items:center; justify-content:center;
-    cursor:default; transition:transform .1s;
-  }
-  .slot.empty::after{ content:'\FF0B'; font-size:60px; color:rgba(255,255,255,.16); }
-  .slot.filled { border-style:solid; border-color:rgba(255,200,120,.35); cursor:pointer; }
-  .slot.filled:active { transform:scale(.95); }
-  .slot .fico {
-    font-size:84px; line-height:1;
-    transition:filter .3s;
-  }
-  .slot .fmul {
-    font-size:38px; font-weight:900; color:#ffe9a8;
-    text-shadow:0 3px 0 #5a2a00;
-    margin-top:2px;
-  }
-  /* 熟度：靠 filter 讓食材從生 → 熟 → 焦 */
-  .slot.d0 .fico{ filter:saturate(.5) brightness(1.18); }
-  .slot.d1 .fico{ filter:saturate(1) brightness(1); }
-  .slot.d2 .fico{ filter:saturate(1.2) brightness(.9) sepia(.28); }
-  .slot.d3 .fico{ filter:saturate(1.1) brightness(.7) sepia(.55); }
-  .slot.burnt .fico{ filter:grayscale(1) brightness(.28); }
-  .slot.burnt .fmul{ color:#8a8a8a; }
-  .slot.burnt { border-color:rgba(120,120,120,.3); cursor:default; }
-  .slot.taken .fico{ opacity:.22; }
-  .slot.taken .fmul{ color:#9cff9c; }
-  .slot.taken { border-color:rgba(140,255,140,.35); cursor:default; }
 
-  /* 冒煙 */
+  .foodLayer {
+    position:absolute; left:50%; top:50%;
+    transform:translate(-50%,-50%);
+    max-width:640px; max-height:530px;
+    opacity:0;
+    transition:opacity 1s ease, filter .6s ease;   /* ← 生轉熟的淡入淡出，約 1 秒 */
+  }
+  .foodLayer.show { opacity:1; }
+  .foodLayer.nofade { transition:none; }     /* 需要瞬間切換時用 */
+  /* 生的：已經有專門的美術圖了。若把 HAS_RAW_ART 改回 false，
+     程式會在 <html> 加上 fakeRaw，下面這行濾鏡才會生效（用熟的圖假裝生的）。 */
+  .fakeRaw #foodRaw { filter:saturate(.32) brightness(1.32) contrast(.86); }
+  /* 熟的：隨倍數越烤越深 */
+  #foodCook.d1 { filter:saturate(1) brightness(1); }
+  #foodCook.d2 { filter:saturate(1.1) brightness(.93) sepia(.16); }
+  #foodCook.d3 { filter:saturate(1.05) brightness(.82) sepia(.3); }
+  #foodBurnt { transition:opacity .45s ease; }
+
+  /* 倍數（浮在烤網上緣） */
+  #mulBig {
+    position:absolute; left:60px; top:596px; width:960px; z-index:16;
+    text-align:center; pointer-events:none;
+    font-size:118px; font-weight:900; color:#ffe07a; letter-spacing:2px;
+    text-shadow:0 0 34px rgba(255,150,40,.95), 0 6px 0 rgba(90,36,0,.85);
+    opacity:0; transition:opacity .25s, color .3s;
+  }
+  #mulBig.on { opacity:1; }
+  #mulBig.hot { color:#ff9038; text-shadow:0 0 48px rgba(255,80,10,1), 0 6px 0 rgba(70,14,0,.9); }
+  #mulBig.burnt { color:#8f8f8f; text-shadow:0 4px 0 rgba(0,0,0,.6); }
+
+  /* ===== 炭火的火光（蓋在烤網上，會閃爍） ===== */
+  /* 均勻的底層暖光（緩慢呼吸） */
+  #fireGlow {
+    position:absolute; left:70px; top:620px; width:945px; height:670px;
+    z-index:8; pointer-events:none; opacity:0;
+    border-radius:20px; mix-blend-mode:screen;
+    background:radial-gradient(ellipse 62% 56% at 50% 62%,
+      rgba(255,130,30,.7), rgba(255,90,15,.28) 55%, transparent 78%);
+  }
+  /* 隨機分布的火點：位置、大小、閃爍頻率全部由程式隨機決定 */
+  #fireSpots {
+    position:absolute; left:70px; top:620px; width:945px; height:670px;
+    z-index:9; pointer-events:none; overflow:hidden; border-radius:20px;
+  }
+  .ember {
+    position:absolute; border-radius:50%; opacity:0;
+    mix-blend-mode:screen; will-change:opacity;
+    background:radial-gradient(circle,
+      rgba(255,210,110,.95) 0%, rgba(255,140,35,.6) 38%, rgba(255,80,10,0) 72%);
+  }
+
+  /* ===== 噴出來的火花 ===== */
+  .spark {
+    position:absolute; z-index:17; pointer-events:none;
+    width:10px; height:10px; border-radius:50%;
+    background:radial-gradient(circle,#fffbe6 0%,#ffd06a 40%,rgba(255,140,30,0) 75%);
+    box-shadow:0 0 14px 5px rgba(255,150,40,.75);
+    animation:sparkFly var(--dur) cubic-bezier(.15,.6,.35,1) forwards;
+  }
+  @keyframes sparkFly{
+    0%   { transform:translate(0,0) scale(1.3); opacity:1; }
+    65%  { opacity:.95; }
+    100% { transform:translate(var(--dx), var(--dy)) scale(.25); opacity:0; }
+  }
+  /* 火花噴出來那一下的閃光 */
+  .flare {
+    position:absolute; z-index:16; pointer-events:none;
+    width:260px; height:260px; margin:-130px 0 0 -130px; border-radius:50%;
+    background:radial-gradient(circle, rgba(255,220,140,.85), rgba(255,130,30,.4) 40%, transparent 70%);
+    mix-blend-mode:screen;
+    animation:flarePop .5s ease-out forwards;
+  }
+  @keyframes flarePop{
+    0%  { transform:scale(.25); opacity:.95; }
+    100%{ transform:scale(1.5);  opacity:0; }
+  }
+
+  /* ===== 冒煙 =====
+     s0 = 待機時炭火的微煙（整個烤網都會有）
+     s1 = 食材剛放上去（生的，煙變多）
+     s2 = 烤的時候（倍數越高冒越急）
+     s3 = 烤焦的黑煙 */
   .smoke {
-    position:absolute; bottom:55%; left:50%;
-    width:26px; height:26px; border-radius:50%;
-    background:rgba(230,230,230,.45);
-    filter:blur(8px); pointer-events:none;
-    animation:smokeUp 2.2s ease-out forwards;
+    position:absolute; z-index:15; pointer-events:none;
+    border-radius:50%;
   }
-  @keyframes smokeUp{
-    from{ transform:translate(-50%,0) scale(.5); opacity:.5; }
-    to  { transform:translate(-50%,-220px) scale(2.6); opacity:0; }
+  .smoke.s0 { width:60px; height:60px; background:rgba(238,238,238,.40); filter:blur(18px);
+              animation:smokeUp0 3.8s ease-out forwards; }
+  .smoke.s1 { width:62px; height:62px; background:rgba(235,235,235,.32); filter:blur(17px);
+              animation:smokeUp1 3.0s ease-out forwards; }
+  .smoke.s2 { width:74px; height:74px; background:rgba(242,242,242,.42); filter:blur(16px);
+              animation:smokeUp1 2.6s ease-out forwards; }
+  .smoke.s3 { width:84px; height:84px; background:rgba(24,22,20,.75);   filter:blur(13px);
+              animation:smokeUp2 2.4s ease-out forwards; }
+  @keyframes smokeUp0{
+    from{ transform:translate(-50%,0) scale(.5);  opacity:.62; }
+    to  { transform:translate(-50%,-360px) scale(2.9); opacity:0; }
   }
-
-  /* 夾起來時飛出的分數 */
+  @keyframes smokeUp1{
+    from{ transform:translate(-50%,0) scale(.6);  opacity:.62; }
+    to  { transform:translate(-50%,-470px) scale(3.2); opacity:0; }
+  }
+  @keyframes smokeUp2{
+    from{ transform:translate(-50%,0) scale(.55); opacity:.9; }
+    to  { transform:translate(-50%,-600px) scale(3.9); opacity:0; }
+  }
   .fly {
-    position:absolute; left:50%; top:26%;
-    font-size:42px; font-weight:900; color:#9cff9c;
-    text-shadow:0 3px 0 #14401a;
-    pointer-events:none; white-space:nowrap;
-    animation:flyUp 1.1s ease-out forwards;
+    position:absolute; left:0; top:900px; width:1080px; text-align:center; z-index:20;
+    font-size:96px; font-weight:900; color:#9cff9c;
+    text-shadow:0 5px 0 #12401a, 0 0 30px rgba(0,0,0,.7);
+    pointer-events:none;
+    animation:flyUp 1.4s ease-out forwards;
   }
   @keyframes flyUp{
-    from{ transform:translate(-50%,0); opacity:1; }
-    to  { transform:translate(-50%,-160px); opacity:0; }
+    from{ transform:translateY(0); opacity:1; }
+    to  { transform:translateY(-240px); opacity:0; }
   }
 
-  /* ===== 盤子（本回合投注與已入袋） ===== */
-  #plateBox {
-    position:absolute; left:60px; top:1130px; width:960px; height:140px;
-    background:rgba(0,0,0,.4); border:4px solid #6a4a2a; border-radius:28px;
-    display:flex; align-items:center; justify-content:space-around; padding:0 24px;
+  /* ===== 黑色顯示面板（量到的位置：left 115, top 1393, 850x115） ===== */
+  #panel {
+    position:absolute; left:115px; top:1393px; width:850px; height:115px; z-index:18;
+    display:flex; align-items:center; justify-content:center; gap:30px;
+    padding:0 26px; overflow:hidden;
   }
-  #plateBox .k { font-size:26px; color:#ffcf8a; margin-right:12px; }
-  #plateBox .v { font-size:52px; font-weight:900; color:#ffe9a8; }
-  #cashTotal { color:#9cff9c; }
+  #panelMsg   { font-size:36px; font-weight:700; color:#ffd98a; white-space:nowrap; }
+  #panelScore { font-size:42px; font-weight:900; color:#9cff9c; white-space:nowrap; }
+  #panel.warn #panelMsg { color:#ff8f66; }
 
-  /* ===== 下注控制 ===== */
-  #betRow {
-    position:absolute; left:60px; top:1300px; width:960px; height:110px;
-    display:flex; align-items:center; gap:14px;
-  }
-  #betRow .lbl { font-size:28px; color:#ffcf8a; }
-  .bet-btn {
-    flex:1; height:96px; border-radius:20px;
-    border:4px solid #8a5a2a; background:linear-gradient(180deg,#3a2a20,#241812);
-    color:#ffe6bd; font-size:36px; font-weight:900; cursor:pointer;
-  }
-  .bet-btn.on { border-color:#ffb347; background:linear-gradient(180deg,#7a4a18,#4a2a0c); color:#fff2c4; }
-  .bet-btn:active { transform:scale(.95); }
+  /* ===== 按鈕：用「視窗 + 位移」把整張畫布圖層的按鈕切出來 ===== */
+  .btn { position:absolute; overflow:hidden; cursor:pointer; z-index:22; transition:transform .09s, filter .15s; }
+  .btn > img { position:absolute; width:1080px; height:1920px; }
+  .btn:active { transform:scale(.93); }
+  .btn.on { filter:drop-shadow(0 0 16px rgba(255,200,80,.95)) brightness(1.15); }
+  .btn.dis { filter:grayscale(.75) brightness(.55); pointer-events:none; }
 
-  /* ===== 主要按鈕 ===== */
-  #mainBtn {
-    position:absolute; left:60px; top:1440px; width:960px; height:160px;
-    border:none; border-radius:34px;
-    background:linear-gradient(180deg,#ff9a3c,#e0521a);
-    color:#fff; font-size:60px; font-weight:900;
-    font-family:inherit;
-    text-shadow:0 4px 0 rgba(0,0,0,.3);
-    box-shadow:0 10px 0 #8a2f0c, 0 0 50px rgba(255,120,40,.45);
-    cursor:pointer;
-  }
-  #mainBtn:active { transform:translateY(6px); box-shadow:0 4px 0 #8a2f0c; }
-  #mainBtn.disabled { filter:grayscale(.7) brightness(.6); pointer-events:none; }
+  #btnMenu  { left:62px;  top:1660px; width:147px; height:138px; }
+  #btnMenu  > img { left:-62px;  top:-1660px; }
+  #btnBet   { left:235px; top:1660px; width:148px; height:137px; }
+  #btnBet   > img { left:-235px; top:-1660px; }
+  #btnTurbo { left:699px; top:1660px; width:147px; height:137px; }
+  #btnTurbo > img { left:-699px; top:-1660px; }
+  #btnAuto  { left:872px; top:1660px; width:146px; height:137px; }
+  #btnAuto  > img { left:-872px; top:-1660px; }
+  #btnMain  { left:406px; top:1566px; width:267px; height:252px; }
+  #btnMain  > img { left:-406px; top:-1566px; }
 
-  /* ===== 訊息列 ===== */
-  #msg {
-    position:absolute; left:60px; top:1630px; width:960px; height:100px;
-    display:flex; align-items:center; justify-content:center;
-    font-size:32px; color:#ffe0b0; text-align:center;
-    background:rgba(0,0,0,.3); border-radius:24px; padding:0 24px;
+  #btnMainTxt {
+    position:absolute; left:0; top:0; width:100%; height:100%;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    color:#fff8ee; font-size:42px; font-weight:900; line-height:1.05; text-align:center;
+    text-shadow:0 3px 5px rgba(120,45,0,.85);
+    pointer-events:none;
   }
-  #hint {
-    position:absolute; left:60px; top:1755px; width:960px;
-    text-align:center; font-size:23px; color:rgba(255,220,180,.5); line-height:1.5;
-  }
+  #btnMainTxt small { display:block; font-size:30px; font-weight:800; margin-top:6px; }
+  #btnMain.collect > img { filter:hue-rotate(78deg) saturate(1.25); }   /* 橘鈕轉綠 = 可以夾起來 */
 
-  /* ===== 結算彈窗 ===== */
-  #resultMask {
-    position:absolute; left:0; top:0; width:1080px; height:1920px;
-    background:rgba(0,0,0,.72);
+  #autoLeft {
+    position:absolute; left:872px; top:1636px; width:146px; z-index:24;
+    text-align:center; font-size:26px; font-weight:900; color:#ffe07a;
+    text-shadow:0 2px 4px #000; display:none; pointer-events:none;
+  }
+  #autoLeft.on { display:block; }
+
+  /* ===== 底部資訊條（BG 圖上本來就有底色，這裡只放字） ===== */
+  #bottomBar {
+    position:absolute; left:0; top:1838px; width:1080px; height:80px; z-index:26;
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 34px; color:#fff;
+  }
+  #bottomBar .k { font-size:30px; font-weight:800; color:#c8a25a; margin-right:12px; }
+  #bottomBar .v { font-size:38px; font-weight:800; }
+
+  /* =========================================================================
+     大獎表演（三階段）
+     t1 小獎 BIG WIN／t2 中獎 MEGA WIN／t3 大獎 SUPER WIN
+     ========================================================================= */
+  #bigWin {
+    position:absolute; left:0; top:0; width:1080px; height:1920px; z-index:70;
     display:none; align-items:center; justify-content:center;
-    z-index:50;
+    background:rgba(0,0,0,0);
+    transition:background .5s ease;
+    overflow:hidden;
   }
-  #resultMask.show { display:flex; }
-  #resultBox {
-    width:800px; padding:56px 46px;
-    background:linear-gradient(180deg,#3a2418,#20120c);
-    border:6px solid #ffb347; border-radius:44px;
-    text-align:center;
+  #bigWin.show { display:flex; }
+  #bigWin.t1.lit { background:rgba(0,0,0,.72); }
+  #bigWin.t2.lit { background:rgba(0,0,0,.84); }
+  #bigWin.t3.lit { background:rgba(0,0,0,.92); }
+  #bigWin.out { opacity:0; transition:opacity .4s ease; }
+
+  /* 後面轉動的光芒（中獎、大獎才有） */
+  #bwRays {
+    position:absolute; left:50%; top:50%; width:2200px; height:2200px;
+    margin:-1100px 0 0 -1100px; opacity:0;
+    background:conic-gradient(from 0deg,
+      rgba(255,205,90,.34) 0deg 7deg, transparent 7deg 22deg,
+      rgba(255,205,90,.34) 22deg 29deg, transparent 29deg 44deg,
+      rgba(255,205,90,.34) 44deg 51deg, transparent 51deg 66deg,
+      rgba(255,205,90,.34) 66deg 73deg, transparent 73deg 88deg,
+      rgba(255,205,90,.34) 88deg 95deg, transparent 95deg 110deg,
+      rgba(255,205,90,.34) 110deg 117deg, transparent 117deg 132deg,
+      rgba(255,205,90,.34) 132deg 139deg, transparent 139deg 154deg,
+      rgba(255,205,90,.34) 154deg 161deg, transparent 161deg 176deg,
+      rgba(255,205,90,.34) 176deg 183deg, transparent 183deg 198deg,
+      rgba(255,205,90,.34) 198deg 205deg, transparent 205deg 220deg,
+      rgba(255,205,90,.34) 220deg 227deg, transparent 227deg 242deg,
+      rgba(255,205,90,.34) 242deg 249deg, transparent 249deg 264deg,
+      rgba(255,205,90,.34) 264deg 271deg, transparent 271deg 286deg,
+      rgba(255,205,90,.34) 286deg 293deg, transparent 293deg 308deg,
+      rgba(255,205,90,.34) 308deg 315deg, transparent 315deg 330deg,
+      rgba(255,205,90,.34) 330deg 337deg, transparent 337deg 360deg);
+    -webkit-mask-image:radial-gradient(circle, #000 18%, transparent 62%);
+            mask-image:radial-gradient(circle, #000 18%, transparent 62%);
+    animation:raySpin 18s linear infinite;
+    transition:opacity .6s ease;
+    pointer-events:none;
   }
-  #resultBox h2 { font-size:60px; color:#ffd98a; margin-bottom:20px; }
-  #resultBox .line { font-size:36px; color:#ffe6bd; margin:12px 0; }
-  #resultBox .big { font-size:80px; font-weight:900; margin:22px 0; }
-  .win { color:#9cff9c; }
-  .lose { color:#ff8a8a; }
-  #resultOk {
-    margin-top:30px; width:100%; height:126px; border:none; border-radius:30px;
+  #bigWin.t2 #bwRays, #bigWin.t3 #bwRays { opacity:1; }
+  #bigWin.t3 #bwRays { animation-duration:11s; }
+  @keyframes raySpin{ to { transform:rotate(360deg); } }
+
+  /* 中央的框 */
+  #bwBox {
+    position:relative; z-index:2; text-align:center;
+    padding:56px 60px; border-radius:44px;
+    background:linear-gradient(180deg, rgba(70,40,16,.92), rgba(26,14,6,.95));
+    border:8px solid #f0c05a;
+    box-shadow:0 0 70px 20px rgba(255,170,50,.45), inset 0 0 60px rgba(255,180,70,.22);
+    transform:scale(.2); opacity:0;
+  }
+  #bigWin.lit #bwBox { animation:bwIn .62s cubic-bezier(.18,1.5,.42,1) forwards; }
+  @keyframes bwIn{
+    0%  { transform:scale(.2) rotate(-8deg); opacity:0; }
+    70% { transform:scale(1.08) rotate(2deg); opacity:1; }
+    100%{ transform:scale(1) rotate(0); opacity:1; }
+  }
+
+  #bwTitle {
+    font-size:110px; font-weight:900; letter-spacing:4px; line-height:1;
+    color:#ffd76a;
+    text-shadow:0 0 36px rgba(255,150,40,.95), 0 8px 0 #8a4a10;
+  }
+  #bigWin.t2 #bwTitle { font-size:126px; }
+  #bigWin.t3 #bwTitle {
+    font-size:140px;
+    background:linear-gradient(180deg,#fff6c8,#ffd24d 45%,#ff8a1e);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    -webkit-text-stroke:3px #8a4a10;
+    animation:bwGlow 1.1s ease-in-out infinite alternate;
+  }
+  @keyframes bwGlow{ from{ filter:drop-shadow(0 0 18px rgba(255,150,40,.7)); }
+                     to  { filter:drop-shadow(0 0 44px rgba(255,190,80,1)); } }
+
+  #bwSub { font-size:46px; font-weight:900; color:#ffe6bd; margin-top:10px; letter-spacing:2px; }
+  #bwAmount {
+    font-size:104px; font-weight:900; color:#9cff9c; margin-top:26px;
+    text-shadow:0 5px 0 #12401a, 0 0 34px rgba(90,255,120,.55);
+  }
+  #bigWin.t3 #bwAmount { font-size:120px; }
+  #bwAmount.punch { animation:bwPunch .45s ease-out; }
+  @keyframes bwPunch{
+    0%{ transform:scale(1); } 40%{ transform:scale(1.22); } 100%{ transform:scale(1); }
+  }
+  #bwMul { font-size:52px; font-weight:900; color:#ffb347; margin-top:6px; }
+  #bwTap { font-size:26px; color:rgba(255,230,190,.6); margin-top:30px; animation:bwBlink 1.4s ease-in-out infinite; }
+  @keyframes bwBlink{ 0%,100%{ opacity:.35; } 50%{ opacity:1; } }
+
+  /* ===== 噴出來的金幣（使用 image/coin01~05.png）=====
+     coin02~05 是同一枚金幣的旋轉序列（02 幾乎側面 → 05 正面），
+     用逐格切換做出「金幣在空中旋轉」的效果；coin01 是不旋轉的變化款。 */
+  .coin {
+    position:absolute; left:50%; bottom:-100px; z-index:1;
+    pointer-events:none;
+    background-repeat:no-repeat;
+    background-position:center;
+    background-size:contain;
+    filter:drop-shadow(0 0 10px rgba(255,190,70,.55));
+    animation:coinFly var(--dur) cubic-bezier(.22,.7,.4,1) forwards,
+              coinSpin var(--spin) steps(1) infinite;
+  }
+  .coin.still {                       /* 不旋轉的那種，只有平面翻滾 */
+    background-image:url(image/coin01.png);
+    animation:coinFly var(--dur) cubic-bezier(.22,.7,.4,1) forwards;
+  }
+  @keyframes coinFly{
+    0%   { transform:translate(0,0) rotate(0deg) scale(.55); opacity:0; }
+    12%  { opacity:1; }
+    100% { transform:translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(1); opacity:0; }
+  }
+  /* 正面 → 側面 → 正面，來回一圈就是轉一圈 */
+  @keyframes coinSpin{
+    0%     { background-image:url(image/coin05.png); }
+    16.66% { background-image:url(image/coin04.png); }
+    33.33% { background-image:url(image/coin03.png); }
+    50%    { background-image:url(image/coin02.png); }
+    66.66% { background-image:url(image/coin03.png); }
+    83.33% { background-image:url(image/coin04.png); }
+    100%   { background-image:url(image/coin05.png); }
+  }
+
+  /* 大獎時整個畫面震動 */
+  #stage.shake { animation:stageShake .5s linear; }
+  @keyframes stageShake{
+    0%,100%{ transform:translate(-50%,-50%) scale(var(--sc)) translate(0,0); }
+    20%{ transform:translate(-50%,-50%) scale(var(--sc)) translate(-10px,6px); }
+    40%{ transform:translate(-50%,-50%) scale(var(--sc)) translate(9px,-7px); }
+    60%{ transform:translate(-50%,-50%) scale(var(--sc)) translate(-7px,-5px); }
+    80%{ transform:translate(-50%,-50%) scale(var(--sc)) translate(6px,7px); }
+  }
+
+  /* ===== 漢堡選單面板（參考「打殭屍」：貼在選單鈕上方的小面板） ===== */
+  #menuPanel {
+    position:absolute; left:62px; bottom:278px; z-index:55;
+    width:430px; display:none; flex-direction:column; gap:12px;
+    background:rgba(0,0,0,.86); border:3px solid #d8a44e; border-radius:20px;
+    padding:20px; color:#ffe6bd;
+  }
+  #menuPanel.show { display:flex; }
+  .menuTitle { font-weight:900; color:#ffd24d; font-size:32px; }
+  .menuItem {
+    display:flex; align-items:center; gap:14px;
+    background:#3a2a20; color:#ffe6bd; border:2px solid #6a4a2a; border-radius:14px;
+    padding:16px 18px; font-size:28px; font-family:inherit;
+    cursor:pointer; text-align:left;
+  }
+  .menuItem:active { transform:scale(.97); }
+  .menuVol { cursor:default; justify-content:space-between; }
+  .menuVol span { white-space:nowrap; }
+  .menuVol input { flex:0 0 170px; width:170px; min-width:0; }
+  .menuClose { background:#5a5a5a; justify-content:center; font-weight:900; }
+
+  /* ===== INFO 說明（參考「打殭屍」的卡片式排版） ===== */
+  #infoModal .modalBox { text-align:left; padding:40px 36px; }
+  #infoModal h2 { text-align:center; }
+  .infoTitle {
+    font-size:34px; font-weight:900; color:#ffd24d;
+    border-bottom:2px solid #6a4a2a; padding-bottom:8px; margin:26px 0 14px;
+  }
+  .infoCard {
+    display:flex; align-items:flex-start; gap:18px;
+    background:rgba(255,255,255,.06); border-radius:16px;
+    padding:14px 16px; margin-bottom:12px;
+  }
+  .infoIcon {
+    width:120px; height:120px; object-fit:contain; flex-shrink:0;
+    filter:drop-shadow(0 3px 6px rgba(0,0,0,.6));
+  }
+  .infoName { font-weight:900; font-size:30px; color:#fff; }
+  .infoName .tag { font-size:23px; font-weight:800; margin-left:12px; }
+  .infoMult { font-size:24px; color:#ffd24d; margin:5px 0; }
+  .infoDesc { font-size:24px; color:#e2cba9; line-height:1.5; }
+  .infoStep { font-size:26px; line-height:1.65; margin-bottom:10px; }
+  .infoStep b { color:#ffd24d; }
+
+  /* ===== 機率設定面板 ===== */
+  #oddsModal .modalBox { text-align:left; padding:40px 34px; }
+  #oddsModal h2 { text-align:center; }
+  .oddsCard {
+    background:rgba(255,255,255,.06); border-radius:16px;
+    padding:14px 16px; margin-bottom:12px;
+  }
+  .oddsHead { display:flex; align-items:center; gap:14px; margin-bottom:10px; }
+  .oddsHead img { width:64px; height:64px; object-fit:contain; }
+  .oddsHead .nm { font-size:30px; font-weight:900; color:#fff; }
+  /* BET 彈窗裡的價目表 */
+  .betRowItem {
+    display:flex; align-items:center; gap:14px;
+    background:rgba(255,255,255,.06); border-radius:12px;
+    padding:8px 14px; margin-bottom:8px;
+  }
+  .betRowItem img { width:54px; height:54px; object-fit:contain; }
+  .betRowItem .n { flex:1; font-size:28px; font-weight:700; color:#ffe6bd; }
+  .betRowItem .p { font-size:32px; font-weight:900; color:#ffd76a; }
+  .betRowItem.poor .p { color:#ff8f80; }
+  .oddsFields { display:flex; gap:10px; flex-wrap:wrap; }
+  .oddsF { flex:1; min-width:150px; }
+  .oddsF label { display:block; font-size:20px; color:#ffcf8a; margin-bottom:4px; }
+  .oddsF input {
+    width:100%; height:56px; padding:0 12px; font-size:26px; font-family:inherit;
+    background:#12100c; color:#ffe6bd; border:2px solid #6a4a2a; border-radius:10px;
+  }
+  .oddsRate {
+    margin-top:10px; font-size:23px; color:#a8c8e0; line-height:1.6;
+  }
+  .oddsRate b { color:#ffd24d; }
+  .oddsRate .rtp { color:#9cff9c; }
+  .oddsRate .rtp.bad { color:#ff8f66; }
+  .oddsMaster {
+    background:rgba(255,210,77,.08); border:2px solid #6a4a2a;
+    border-radius:16px; padding:18px; margin-bottom:20px;
+  }
+  .oddsMaster .t { font-size:28px; font-weight:900; color:#ffd24d; margin-bottom:10px; }
+  .oddsMaster input[type=range] { width:100%; height:40px; }
+  .oddsMaster .lbls { display:flex; justify-content:space-between; font-size:21px; color:#a8b0be; }
+
+  /* ===== 彈出視窗 ===== */
+  .modal {
+    position:absolute; left:0; top:0; width:1080px; height:1920px; z-index:60;
+    background:rgba(0,0,0,.78);
+    display:none; align-items:center; justify-content:center;
+  }
+  .modal.show { display:flex; }
+  .modalBox {
+    width:840px; max-height:1500px; overflow-y:auto;
+    background:linear-gradient(180deg,#2e2119,#16100c);
+    border:6px solid #d8a44e; border-radius:36px;
+    padding:44px 42px; color:#ffe6bd; text-align:center;
+  }
+  .modalBox h2 { font-size:54px; color:#ffd76a; margin-bottom:24px; }
+  .modalBox p  { font-size:29px; line-height:1.6; text-align:left; margin-bottom:12px; }
+  .optRow { display:flex; flex-wrap:wrap; gap:14px; justify-content:center; margin:16px 0 6px; }
+  .opt {
+    min-width:160px; height:92px; padding:0 16px; border-radius:20px;
+    border:4px solid #8a5a2a; background:linear-gradient(180deg,#3a2a20,#241812);
+    color:#ffe6bd; font-size:34px; font-weight:900; cursor:pointer; font-family:inherit;
+  }
+  .opt.on { border-color:#ffd76a; background:linear-gradient(180deg,#7a4a18,#4a2a0c); color:#fff2c4; }
+  .opt:active{ transform:scale(.95); }
+  .modalBox .sub { font-size:27px; color:#ffcf8a; margin-top:20px; }
+  .closeBtn {
+    margin-top:30px; width:100%; height:116px; border:none; border-radius:28px;
     background:linear-gradient(180deg,#ff9a3c,#e0521a); color:#fff;
-    font-size:50px; font-weight:900; cursor:pointer; font-family:inherit;
+    font-size:44px; font-weight:900; cursor:pointer; font-family:inherit;
   }
 </style>
 </head>
 <body>
 <div id="stage">
-  <div id="moon"></div>
-  <div class="cloud c1"></div>
-  <div class="cloud c2"></div>
 
-  <div id="topBar">
-    <div id="title">🌕 中秋烤肉大亨</div>
-    <div id="walletBox"><div class="lbl">餘額</div><div id="wallet">1000</div></div>
+  <!-- 背景（夜空／101／月亮／燈串／食材架／烤爐／烤網／面板／檯面，全在這張） -->
+  <img class="layer" src="image/BG.png" alt="">
+
+  <!-- 架上的六樣食材（各自一張整畫布圖層） -->
+  <img class="layer shelfIcon" id="si0" src="image/shelf_icon_01.png" alt="">
+  <img class="layer shelfIcon" id="si1" src="image/shelf_icon_02.png" alt="">
+  <img class="layer shelfIcon" id="si2" src="image/shelf_icon_03.png" alt="">
+  <img class="layer shelfIcon" id="si3" src="image/shelf_icon_04.png" alt="">
+  <img class="layer shelfIcon" id="si4" src="image/shelf_icon_05.png" alt="">
+  <img class="layer shelfIcon" id="si5" src="image/shelf_icon_06.png" alt="">
+
+  <img class="layer" src="image/logo.png" alt="" style="z-index:13">
+
+  <!-- 炭火火光 -->
+  <div id="fireGlow"></div>
+  <div id="fireSpots"></div>
+
+  <!-- 拖曳時烤網的提示框 -->
+  <div id="dropZone"></div>
+
+  <!-- 六個拖曳起點 -->
+  <div id="cells"></div>
+
+  <!-- 烤網上的食材：生 / 熟 / 焦 三層 -->
+  <div id="foodStage">
+    <div id="foodHalo"></div>
+    <div id="foodRing"></div>
+    <div id="foodWrap">
+      <img class="foodLayer" id="foodRaw"   src="image/icon_04-perfect.png" alt="">
+      <img class="foodLayer" id="foodCook"  src="image/icon_04-perfect.png" alt="">
+      <img class="foodLayer" id="foodBurnt" src="image/icon_04-Burnt.png"   alt="">
+    </div>
+  </div>
+  <div id="mulBig">1.00x</div>
+
+  <!-- 拖曳殘影 -->
+  <div id="ghost"><img src="" alt=""></div>
+
+  <!-- 顯示面板文字 -->
+  <div id="panel">
+    <span id="panelMsg">把食材拖到烤網上</span>
+    <span id="panelScore"></span>
   </div>
 
-  <div id="shelfWrap">
-    <div id="shelfTitle">挑食材放到烤網上（每放一個扣一注）</div>
-    <div id="shelf"></div>
+  <!-- 左上帳號 -->
+  <div id="accountBox">
+    <div class="arrow"></div>
+    <div id="accountName">69dx3***</div>
+    <div id="accountCash">$10,000.00</div>
   </div>
 
-  <div id="grill">
-    <div id="coals"></div>
-    <div id="mesh"></div>
-    <div id="slots"></div>
+  <!-- 五顆按鈕 -->
+  <div class="btn" id="btnMenu"><img src="image/_0000_button-burger.png" alt=""></div>
+  <div class="btn" id="btnBet"><img src="image/_0001_button-bet.png" alt=""></div>
+  <div class="btn" id="btnMain"><img src="image/_0004_button-spin.png" alt=""><div id="btnMainTxt">開始烤</div></div>
+  <div class="btn" id="btnTurbo"><img src="image/_0002_button-turbo.png" alt=""></div>
+  <div class="btn" id="btnAuto"><img src="image/_0003_button-auto.png" alt=""></div>
+  <div id="autoLeft"></div>
+
+  <!-- 底部資訊條 -->
+  <div id="bottomBar">
+    <div><span class="k">USD</span><span class="v" id="barCash">10,000.00</span></div>
+    <div><span class="k">BET</span><span class="v" id="barBet">×1</span></div>
   </div>
 
-  <div id="plateBox">
-    <div><span class="k">本回合投注</span><span class="v" id="betTotal">0</span></div>
-    <div><span class="k">已入袋</span><span class="v" id="cashTotal">0</span></div>
+  <!-- 注額設定 -->
+  <div class="modal" id="betModal">
+    <div class="modalBox">
+      <h2>注額倍率</h2>
+      <div style="font-size:26px;color:#a8b0be;line-height:1.6;margin-bottom:18px;text-align:left">
+        每樣食材有自己的價格，拉桿是<b style="color:#ffd76a">共同的倍率</b>。
+        往右拉全部變貴、獎金也跟著變大。
+      </div>
+      <div style="text-align:center;margin:10px 0 4px">
+        <span style="font-size:76px;font-weight:900;color:#ffd76a" id="betMulV">×1</span>
+      </div>
+      <input type="range" id="betSlider" min="0" max="8" step="1" value="3"
+             style="width:100%;height:60px;margin:8px 0 4px">
+      <div style="display:flex;justify-content:space-between;font-size:22px;color:#a8b0be">
+        <span>便宜 ×0.1</span><span>×20 豪華</span>
+      </div>
+      <div id="betPrices" style="margin-top:22px"></div>
+      <button class="closeBtn" data-close="betModal">確定</button>
+    </div>
   </div>
 
-  <div id="betRow"><span class="lbl">注額</span></div>
+  <!-- 自動烤設定 -->
+  <div class="modal" id="autoModal">
+    <div class="modalBox">
+      <h2>自動烤</h2>
+      <div class="sub">要烤幾局</div>
+      <div class="optRow" id="autoRounds"></div>
+      <div class="sub">到幾倍自動夾起</div>
+      <div class="optRow" id="autoTargets"></div>
+      <button class="closeBtn" id="autoStart">開始自動烤</button>
+      <button class="closeBtn" data-close="autoModal" style="background:linear-gradient(180deg,#6a6a72,#3a3a42);margin-top:16px">取消</button>
+    </div>
+  </div>
 
-  <button id="mainBtn">開始烤！</button>
-  <div id="msg">先從上面挑食材，放到烤網上</div>
-  <div id="hint">烤越久倍數越高，但烤焦就全沒了 —— 自己抓時機夾起來</div>
+  <!-- 大獎表演 -->
+  <div id="bigWin">
+    <div id="bwRays"></div>
+    <div id="bwCoins"></div>
+    <div id="bwBox">
+      <div id="bwTitle">BIG WIN</div>
+      <div id="bwSub">烤得不錯！</div>
+      <div id="bwAmount">$0.00</div>
+      <div id="bwMul">0.00x</div>
+      <div id="bwTap">點一下繼續</div>
+    </div>
+  </div>
 
-  <div id="resultMask">
-    <div id="resultBox">
-      <h2 id="resultTitle">本回合結算</h2>
-      <div class="line">投注 <span id="rBet">0</span>　派彩 <span id="rPay">0</span></div>
-      <div class="big" id="rNet">+0</div>
-      <button id="resultOk">再烤一輪</button>
+  <!-- 漢堡選單面板 -->
+  <div id="menuPanel">
+    <div class="menuTitle">選單</div>
+    <button class="menuItem" id="menuSound">🔊　音效：開</button>
+    <div class="menuItem menuVol"><span>音樂音量</span>
+      <input id="menuBgmVol" type="range" min="0" max="1" step="0.05" value="0.24"></div>
+    <button class="menuItem" id="menuInfo">📋　遊戲說明</button>
+    <button class="menuItem" id="menuOdds">🎲　機率設定</button>
+    <button class="menuItem" id="menuTest">🎉　測試大獎</button>
+    <button class="menuItem menuClose" id="menuClose">關閉選單</button>
+  </div>
+
+  <!-- 測試大獎 -->
+  <div class="modal" id="testModal">
+    <div class="modalBox">
+      <h2>測試大獎表演</h2>
+      <p style="text-align:center;font-size:26px;color:#a8b0be;margin-bottom:20px">
+        直接播放表演來看效果，<b style="color:#9cff9c">不會影響餘額</b>，也不會動到目前這一局。</p>
+      <div class="optRow" style="flex-direction:column">
+        <button class="opt" data-tier="1" style="width:100%;height:110px;font-size:32px">
+          小獎　BIG WIN　（5x 以上）</button>
+        <button class="opt" data-tier="2" style="width:100%;height:110px;font-size:32px">
+          中獎　MEGA WIN　（15x 以上）</button>
+        <button class="opt" data-tier="3" style="width:100%;height:110px;font-size:32px">
+          大獎　SUPER WIN　（40x 以上）</button>
+      </div>
+      <button class="closeBtn" data-close="testModal">關閉</button>
+    </div>
+  </div>
+
+  <!-- 機率設定 -->
+  <div class="modal" id="oddsModal">
+    <div class="modalBox">
+      <h2>機率設定</h2>
+
+      <div class="oddsMaster">
+        <div class="t">整體難度</div>
+        <input type="range" id="oddsBias" min="70" max="150" step="2" value="100">
+        <div class="lbls"><span>← 比較難中</span><span id="oddsBiasV">標準 100%</span><span>比較好中 →</span></div>
+        <div style="font-size:21px;color:#a8b0be;margin-top:10px">
+          一次調整全部食材的「保底倍數」。<b style="color:#ff9a6a">拉這條會蓋掉下面單獨改過的數值。</b>
+        </div>
+      </div>
+
+      <div id="oddsList"></div>
+
+      <div style="font-size:22px;color:#a8b0be;line-height:1.7;margin-top:8px">
+        <b style="color:#ffd24d">保底倍數</b>：這個倍數之前絕對不會焦，越高越安全。<br>
+        <b style="color:#ffd24d">風險</b>：0~1，越接近 1 越有機會衝超高倍，但整體也越兇。<br>
+        <b style="color:#ffd24d">成長</b>：倍數每秒漲多快，只影響節奏，<u>不影響機率</u>。<br>
+        <b style="color:#9cff9c">回報</b>：玩家每次都在該倍數收手的長期回報率。100% 是不賺不賠，
+        一般機台會設在 92~97%。
+      </div>
+
+      <button class="closeBtn" id="oddsReset"
+        style="background:linear-gradient(180deg,#6a6a72,#3a3a42)">恢復預設值</button>
+      <button class="closeBtn" data-close="oddsModal">關閉</button>
+    </div>
+  </div>
+
+  <!-- INFO 遊戲說明 -->
+  <div class="modal" id="infoModal">
+    <div class="modalBox">
+      <h2>遊戲說明</h2>
+
+      <div class="infoTitle">🎮 怎麼玩</div>
+      <div class="infoStep"><b>1.</b> 從上面招牌把食材<b>拖到烤網上</b>（點一下也可以）。剛放上去是生的。</div>
+      <div class="infoStep"><b>2.</b> 按中間大按鈕<b>開始烤</b>，食材慢慢變熟，倍數一直往上跑。</div>
+      <div class="infoStep"><b>3.</b> 再按一次大按鈕<b>夾起來</b>，注額 × 當下倍數就入袋。</div>
+      <div class="infoStep"><b>4.</b> 每樣食材都有一個<b>看不見的焦掉倍數</b>，跑到就整注歸零。見好就收！</div>
+
+      <div class="infoTitle">🍢 食材</div>
+      <div id="infoFoods"></div>
+
+      <div class="infoTitle">⚙️ 按鈕</div>
+      <div class="infoStep"><b>BET</b>　調整每一局的注額。</div>
+      <div class="infoStep"><b>⚡ TURBO</b>　時間流速加倍，玩得比較快。<b>不影響賠率</b>。</div>
+      <div class="infoStep"><b>⟳ AUTO</b>　設定局數與目標倍數，自動幫你放食材、自動幫你收。</div>
+
+      <button class="closeBtn" data-close="infoModal">關閉</button>
     </div>
   </div>
 </div>
 
 <script>
 /* =========================================================================
-   中秋烤肉大亨 —— 類博奕「見好就收」玩法
-   -------------------------------------------------------------------------
-   玩法：
-     1. 待機時挑食材放到烤網 6 格上，每放一個扣一注。
-     2. 按「開始烤！」，每個食材的倍數會隨時間往上跑。
-     3. 點食材把它「夾起來」，鎖住當下倍數，那一注 x 倍數入袋。
-     4. 每個食材都有一個看不見的「焦掉倍數」，跑到就變焦炭，那一注歸零。
-     5. 全部食材都夾走或烤焦，回合結束並結算。
+   GRILL MASTER —— 中秋烤肉「見好就收」類博奕
+   一局流程：
+     拖食材上烤網（生的） → 按大鈕開始烤（1 秒淡入淡出變熟）
+     → 倍數往上跑 → 再按大鈕夾起來（或烤焦歸零）
    ========================================================================= */
 
-/* ---------- 全域狀態（跟「苦艾與甘露」一樣，主要狀態都放在 G） ---------- */
 var G = {
-  wallet: 1000,       // 玩家餘額
-  bet: 10,            // 目前選的注額
-  phase: 'idle',      // idle = 擺盤中, cooking = 烤肉中, over = 結算中
-  slots: [],          // 6 個烤網格子的資料
-  betTotal: 0,        // 本回合總投注
-  cashTotal: 0,       // 本回合已入袋
-  lastTime: 0,        // 上一幀的時間（做幀率校正用）
-  raf: 0
+  cash: 10000,
+  betMul: 1,            // 注額倍率（BET 拉桿）
+  stake: 0,             // 這一局實際押了多少（開烤時鎖定）
+  foodIdx: -1,          // 烤網上的食材（-1 = 空的）
+  phase: 'empty',       // empty / ready / cooking / settle
+  t: 0, mul: 1, burnAt: 0, done: -1, smokeTimer: 0,
+  burning: false,        // 是不是正在冒黑煙（烤焦後到結算前）
+  fadeTimer: 0,          // 生↔熟↔焦 換圖的計時器
+  turbo: false,
+  auto: { on:false, left:0, rounds:10, target:2 },
+  scale: 1,
+  lastTime: 0, raf: 0
 };
 
-var SLOT_COUNT = 6;              // 烤網格數
-var BET_OPTIONS = [5, 10, 25, 50, 100];
+/* 注額不再是固定金額，而是「食材價格 x 倍率」。
+   食材價格：吐司100 / 玉米200 / 香腸300 / 蝦子500 / 五花肉1000 / 魷魚2000 */
+var BET_MULTS = [0.1, 0.2, 0.5, 1, 2, 3, 5, 10, 20];
+var AUTO_ROUNDS  = [10, 25, 50, 100];
+var AUTO_TARGETS = [1.5, 2, 3, 5, 10];
 
-/* ---------- 食材資料表 ----------
-   growth   : 倍數成長速度（每秒 e 的指數），越大跑越快
-   safeFloor: 保證不會低於這個倍數才可能焦掉（越高越安全）
-   riskShare: 風險係數 0~1，越接近 1 代表尾巴越長（有機會很高倍，但也更兇）
-   ※ 這三個數字就是這款遊戲的「賠率旋鈕」，之後要調 RTP 改這裡就好。 */
+/* 六格的實際座標（從 BG.png 量出來的） */
+var CELL_LEFT = [30, 203, 377, 550, 723, 896];
+var CELL_TOP = 369, CELL_W = 159, CELL_H = 158;
+
+/* 烤網的可放置範圍（跟 CSS 的 #dropZone 一致） */
+var DROP = { x1:70, y1:620, x2:1015, y2:1290 };
+
+/* ---------- 食材資料表（賠率旋鈕都在這裡） ----------
+   img      : 對應 image/icon_0X-perfect.png 與 -Burnt.png
+   growth   : 倍數成長速度（每秒指數），越大跑越快
+   safeFloor: 保證安全倍數，低於這個數字不會焦（越高越安全）
+   riskShare: 0~1 風險係數，越接近 1 越有機會衝超高倍，但也越兇 */
 var FOODS = [
-  { key:'toast',   name:'吐司',   ico:'🍞', growth:0.075, safeFloor:1.60, riskShare:0.72, risk:'穩'   },
-  { key:'corn',    name:'玉米',   ico:'🌽', growth:0.090, safeFloor:1.45, riskShare:0.78, risk:'穩'   },
-  { key:'mushroom',name:'香菇',   ico:'🍄', growth:0.105, safeFloor:1.35, riskShare:0.82, risk:'普通' },
-  { key:'sausage', name:'香腸',   ico:'🌭', growth:0.120, safeFloor:1.30, riskShare:0.85, risk:'普通' },
-  { key:'chicken', name:'雞翅',   ico:'🍗', growth:0.135, safeFloor:1.25, riskShare:0.88, risk:'普通' },
-  { key:'pork',    name:'五花肉', ico:'🥓', growth:0.165, safeFloor:1.18, riskShare:0.92, risk:'刺激' },
-  { key:'shrimp',  name:'蝦子',   ico:'🍤', growth:0.210, safeFloor:1.12, riskShare:0.95, risk:'刺激' },
-  { key:'squid',   name:'魷魚',   ico:'🦑', growth:0.240, safeFloor:1.10, riskShare:0.96, risk:'瘋狂' },
-  { key:'mooncake',name:'月餅',   ico:'🥮', growth:0.300, safeFloor:1.05, riskShare:0.975,risk:'瘋狂' }
+  { img:'01', name:'吐司',   price:100, growth:0.075, safeFloor:1.60, riskShare:0.72, risk:'穩',
+    desc:'最溫和的食材，火候好抓。倍數跑得慢，但在保底倍數之前絕對不會焦，新手先烤這個。' },
+  { img:'02', name:'玉米',   price:200, growth:0.090, safeFloor:1.45, riskShare:0.78, risk:'穩',
+    desc:'慢慢烤也有不錯的回報。安全範圍大，適合想穩穩累積的人。' },
+  { img:'03', name:'香腸',   price:300, growth:0.120, safeFloor:1.30, riskShare:0.85, risk:'普通',
+    desc:'攻守均衡，速度和風險都在中間。最常見的選擇。' },
+  { img:'04', name:'蝦子',   price:500, growth:0.165, safeFloor:1.22, riskShare:0.90, risk:'刺激',
+    desc:'倍數跑得快，安全範圍變小，需要果斷出手。猶豫一下就焦了。' },
+  { img:'05', name:'五花肉', price:1000, growth:0.205, safeFloor:1.14, riskShare:0.94, risk:'刺激',
+    desc:'油脂多、火特別大，倍數衝很快。高風險高報酬的代表。' },
+  { img:'06', name:'魷魚',   price:2000, growth:0.250, safeFloor:1.08, riskShare:0.96, risk:'瘋狂',
+    desc:'最刺激的選擇。倍數飆升，但幾乎一放上去就有燒焦風險，賭一把才有超高倍。' }
 ];
 
-/* ---------- 舞台縮放（跟潛水艇專案同一套） ---------- */
-function fitStage(){
-  var s = Math.min(window.innerWidth / 1080, window.innerHeight / 1920);
-  document.getElementById('stage').style.transform = 'translate(-50%,-50%) scale(' + s + ')';
-}
-window.addEventListener('resize', fitStage);
-
-/* ---------- 小工具 ---------- */
-function $(id){ return document.getElementById(id); }
-function fmt(n){ return Math.round(n).toLocaleString('en-US'); }
-function fmtMul(m){ return m.toFixed(2) + 'x'; }
-function setMsg(t){ $('msg').textContent = t; }
-
-/* 抽出這個食材的「焦掉倍數」。
-   公式來自常見的 crash 類遊戲：safeFloor / (1 - r * riskShare)
-   r 是 0~1 的亂數；riskShare 越大，尾巴（超高倍）出現的機會越多。 */
-function rollBurnMultiplier(food){
-  var r = Math.random();
-  var m = food.safeFloor / (1 - r * food.riskShare);
-  return Math.min(m, 500);   // 上限，避免出現天文數字
-}
-
-/* ---------- 建立畫面 ---------- */
-function buildShelf(){
-  var shelf = $('shelf');
-  shelf.innerHTML = '';
-  FOODS.forEach(function(f){
-    var d = document.createElement('div');
-    d.className = 'food-card';
-    d.dataset.key = f.key;
-    d.innerHTML = '<div class="ico">' + f.ico + '</div>' +
-                  '<div class="nm">' + f.name + '</div>' +
-                  '<div class="risk" style="color:' + riskColor(f.risk) + '">' + f.risk + '</div>';
-    d.addEventListener('click', function(){ placeFood(f); });
-    shelf.appendChild(d);
-  });
-}
 function riskColor(r){
-  if (r === '穩') return '#9cff9c';
+  if (r === '穩')   return '#9cff9c';
   if (r === '普通') return '#ffe38a';
   if (r === '刺激') return '#ffa04a';
   return '#ff7a7a';
 }
 
-function buildSlots(){
-  var box = $('slots');
-  box.innerHTML = '';
-  G.slots = [];
-  for (var i = 0; i < SLOT_COUNT; i++){
-    var el = document.createElement('div');
-    el.className = 'slot empty';
-    (function(idx){
-      el.addEventListener('click', function(){ pickUp(idx); });
-    })(i);
-    box.appendChild(el);
-    G.slots.push({ el: el, food: null, state: 'empty', t: 0, mul: 1, burnAt: 0, smokeTimer: 0 });
-  }
+/* 依 FOODS 自動產生 INFO 裡的食材卡片（改數值就會自動同步） */
+function buildInfo(){
+  var html = '';
+  FOODS.forEach(function(f){
+    var to2x = (Math.log(2) / f.growth).toFixed(1);      // 大約幾秒會到 2 倍
+    html += '<div class="infoCard">' +
+      '<img class="infoIcon" src="image/icon_' + f.img + '-perfect.png" alt="">' +
+      '<div>' +
+        '<div class="infoName">' + f.name +
+          '<span class="tag" style="color:' + riskColor(f.risk) + '">' + f.risk + '</span></div>' +
+        '<div class="infoMult">價格 <b>$' + f.price + '</b> × 注額倍率　・　約 ' + to2x +
+          ' 秒到 2 倍　・　' + f.safeFloor.toFixed(2) + 'x 之前絕對不會焦</div>' +
+        '<div class="infoDesc">' + f.desc + '</div>' +
+      '</div></div>';
+  });
+  $('infoFoods').innerHTML = html;
 }
 
-function buildBetRow(){
-  var row = $('betRow');
-  BET_OPTIONS.forEach(function(v){
-    var b = document.createElement('button');
-    b.className = 'bet-btn' + (v === G.bet ? ' on' : '');
-    b.textContent = v;
-    b.dataset.val = v;
-    b.addEventListener('click', function(){
-      if (G.phase !== 'idle') return;
-      G.bet = v;
-      Array.prototype.forEach.call(row.querySelectorAll('.bet-btn'), function(x){
-        x.classList.toggle('on', Number(x.dataset.val) === G.bet);
-      });
-    });
-    row.appendChild(b);
+/* 之後如果畫了「生的」版本（檔名 image/icon_0X-raw.png），把這行改成 true，
+   程式就會改用真正的生食材圖，不再用濾鏡假裝。 */
+var HAS_RAW_ART = true;
+
+/* 烤焦的圖檔本身比「烤好」小（74%~93% 不等，每樣差很多），
+   直接用會讓有些食材焦掉時突然縮一大圈。
+   這裡統一把焦圖放大／縮小成「烤好」的固定比例，看起來才一致。
+   1 = 完全不縮；0.96 = 微微縮一點點（有烤縮的感覺又不誇張）。 */
+var BURNT_SCALE = 0.96;
+
+function rawSrc(f){ return HAS_RAW_ART ? 'image/icon_' + f.img + '-raw.png'
+                                       : 'image/icon_' + f.img + '-perfect.png'; }
+function cookSrc(f){ return 'image/icon_' + f.img + '-perfect.png'; }
+function burntSrc(f){ return 'image/icon_' + f.img + '-Burnt.png'; }
+
+/* ---------- 舞台縮放（同潛水艇專案） ---------- */
+function fitStage(){
+  G.scale = Math.min(window.innerWidth / 1080, window.innerHeight / 1920);
+  var st = document.getElementById('stage');
+  st.style.transform = 'translate(-50%,-50%) scale(' + G.scale + ')';
+  st.style.setProperty('--sc', G.scale);      // 震動動畫要用
+}
+window.addEventListener('resize', fitStage);
+
+/* ---------- 小工具 ---------- */
+function $(id){ return document.getElementById(id); }
+function money(n){ return n.toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2}); }
+function mulTxt(m){ return m.toFixed(2) + 'x'; }
+
+function preload(){
+  for (var ci = 1; ci <= 5; ci++){
+    var im = new Image(); im.src = 'image/coin0' + ci + '.png';
+  }
+  FOODS.forEach(function(f){
+    [rawSrc(f), cookSrc(f), burntSrc(f)].forEach(function(s){ var i = new Image(); i.src = s; });
   });
 }
 
-/* ---------- 擺盤：把食材放上烤網 ---------- */
-function placeFood(food){
-  if (G.phase !== 'idle'){ setMsg('烤到一半不能再加東西囉'); return; }
-  var s = null, i;
-  for (i = 0; i < G.slots.length; i++){
-    if (G.slots[i].state === 'empty'){ s = G.slots[i]; break; }
-  }
-  if (!s){ setMsg('烤網滿了！按「開始烤！」吧'); return; }
-  if (G.wallet < G.bet){ setMsg('餘額不夠下這一注'); return; }
-
-  G.wallet -= G.bet;
-  G.betTotal += G.bet;
-
-  s.food = food;
-  s.state = 'raw';
-  s.t = 0;
-  s.mul = 1;
-  s.stake = G.bet;             // 這一格的注額（開烤後改注額也不影響已放的）
-  s.el.className = 'slot filled d0';
-  s.el.innerHTML = '<div class="fico">' + food.ico + '</div><div class="fmul">1.00x</div>';
-
-  refreshUI();
-  setMsg('放上 ' + food.name + '　（' + countFilled() + '/' + SLOT_COUNT + '）');
+/* 抽這局的焦掉倍數：safeFloor / (1 - r * riskShare)，上限 500x */
+function rollBurnMultiplier(f){
+  var r = Math.random();
+  return Math.min(f.safeFloor / (1 - r * f.riskShare), 500);
 }
 
-function countFilled(){
-  return G.slots.filter(function(s){ return s.state !== 'empty'; }).length;
+/* =========================================================================
+   拖曳：從招牌把食材拖到烤網上
+   ========================================================================= */
+var drag = null;   // { i, startX, startY, moved }
+
+function stagePoint(e){
+  var r = $('stage').getBoundingClientRect();
+  return { x:(e.clientX - r.left) / G.scale, y:(e.clientY - r.top) / G.scale };
+}
+function inDrop(p){
+  return p.x >= DROP.x1 && p.x <= DROP.x2 && p.y >= DROP.y1 && p.y <= DROP.y2;
+}
+
+function buildCells(){
+  var box = $('cells'), html = '';
+  CELL_LEFT.forEach(function(x, i){
+    html += '<div class="cell" data-i="' + i + '" style="left:' + x + 'px">' +
+              '<span class="priceTag" id="tag' + i + '"></span></div>';
+  });
+  box.innerHTML = html;
+  Array.prototype.forEach.call(box.children, function(el){
+    el.addEventListener('pointerdown', function(e){ dragStart(e, Number(el.dataset.i)); });
+  });
+}
+
+function dragStart(e, i){
+  if (G.phase === 'cooking' || G.phase === 'settle') return;
+  e.preventDefault();
+  drag = { i:i, startX:e.clientX, startY:e.clientY, moved:false };
+  Snd.play('pick');
+
+  var g = $('ghost');
+  g.firstElementChild.src = rawSrc(FOODS[i]);
+  g.classList.add('on');
+  moveGhost(stagePoint(e));
+  $('dropZone').classList.add('hi');
+}
+
+function moveGhost(p){
+  var g = $('ghost');
+  g.style.left = p.x + 'px';
+  g.style.top  = p.y + 'px';
+}
+
+window.addEventListener('pointermove', function(e){
+  if (!drag) return;
+  if (Math.abs(e.clientX - drag.startX) > 6 || Math.abs(e.clientY - drag.startY) > 6) drag.moved = true;
+  moveGhost(stagePoint(e));
+});
+
+window.addEventListener('pointerup', function(e){
+  if (!drag) return;
+  var p = stagePoint(e);
+  var ok = inDrop(p) || !drag.moved;      // 拖到烤網上，或只是點一下（也算放上去）
+  $('ghost').classList.remove('on');
+  $('dropZone').classList.remove('hi');
+  if (ok) placeFood(drag.i);
+  else setPanel('要把食材放到烤網上才行', '');
+  drag = null;
+});
+
+/* ---------- 把食材放上烤網（生的） ---------- */
+function placeFood(i){
+  if (G.phase === 'cooking' || G.phase === 'settle') return;
+  var f = FOODS[i];
+  G.foodIdx = i;
+  G.phase = 'ready';
+
+  $('foodRaw').src   = rawSrc(f);
+  $('foodCook').src  = cookSrc(f);
+  $('foodBurnt').src = burntSrc(f);
+
+  syncBurntSize();
+
+  $('foodRaw').className   = 'foodLayer show';   // 只有生的那層看得見
+  $('foodCook').className  = 'foodLayer';
+  $('foodBurnt').className = 'foodLayer';
+
+  var w = $('foodWrap');
+  w.classList.remove('drop', 'pop');
+  void w.offsetWidth;                             // 重新觸發放上去的彈跳動畫
+  w.classList.add('drop');
+
+  Array.prototype.forEach.call($('cells').children, function(el, k){
+    el.classList.toggle('onGrill', k === i);
+    el.classList.remove('hint');
+  });
+
+  Snd.play('place');
+  setPanel(f.name + '　押 $' + money(stakeOf(i)) + '　按大按鈕開始烤', '');
+  refreshUI();
 }
 
 /* ---------- 開始烤 ---------- */
 function startCooking(){
-  if (countFilled() === 0){ setMsg('先放點東西上去啊！'); return; }
+  if (G.phase !== 'ready') return;
+  G.stake = stakeOf(G.foodIdx);
+  if (G.cash < G.stake){
+    setPanel('餘額不足（這一注要 $' + money(G.stake) + '）', '', true);
+    stopAuto(); return;
+  }
+  var f = FOODS[G.foodIdx];
+
+  G.cash -= G.stake;
   G.phase = 'cooking';
-  G.slots.forEach(function(s){
-    if (s.state === 'raw'){
-      s.state = 'cooking';
-      s.burnAt = rollBurnMultiplier(s.food);   // 這一格的焦掉倍數（玩家看不到）
-    }
-  });
-  $('mainBtn').textContent = '全部夾起來';
-  setMsg('開烤！點食材把它夾起來');
-  lockShelf(true);
-  G.lastTime = performance.now();
-  G.raf = requestAnimationFrame(tick);
-}
+  G.t = 0; G.mul = 1; G.done = -1; G.smokeTimer = 0;
+  G.burnAt = rollBurnMultiplier(f);
 
-function lockShelf(lock){
-  Array.prototype.forEach.call(document.querySelectorAll('.food-card'), function(c){
-    c.classList.toggle('disabled', lock);
-  });
-  Array.prototype.forEach.call(document.querySelectorAll('.bet-btn'), function(b){
-    b.disabled = lock;
-    b.style.opacity = lock ? .45 : 1;
-  });
-}
+  // 生 → 熟：熟的那層疊在生的上面慢慢淡入（約 1 秒），
+  // 生的那層「完全被蓋住之後」才收掉，中間就不會出現半透明看到烤網的問題。
+  $('foodRaw').className  = 'foodLayer show';
+  $('foodCook').className = 'foodLayer show';
+  clearTimeout(G.fadeTimer);
+  G.fadeTimer = setTimeout(function(){ $('foodRaw').classList.remove('show'); }, 1050);
 
-/* ---------- 主迴圈（用真實時間差計算，不受螢幕刷新率影響） ---------- */
-function tick(now){
-  var dt = (now - G.lastTime) / 1000;
-  G.lastTime = now;
-  if (dt > 0.25) dt = 0.25;          // 切到別的分頁再回來時，不要一次跳太多
-
-  var alive = 0;
-  G.slots.forEach(function(s){
-    if (s.state !== 'cooking') return;
-    alive++;
-    s.t += dt;
-    s.mul = Math.exp(s.food.growth * s.t);
-
-    if (s.mul >= s.burnAt){          // 烤焦了
-      burn(s);
-      return;
-    }
-    s.el.querySelector('.fmul').textContent = fmtMul(s.mul);
-    updateDoneness(s);
-
-    // 倍數越高冒煙越急，給玩家一點「快焦了」的緊張感（但不劇透真正的焦點）
-    s.smokeTimer -= dt;
-    if (s.smokeTimer <= 0){
-      addSmoke(s.el);
-      s.smokeTimer = Math.max(0.18, 1.4 / s.mul);
-    }
-  });
-
-  if (alive === 0){ endRound(); return; }
-  G.raf = requestAnimationFrame(tick);
-}
-
-/* 依倍數換算熟度外觀：生 → 剛好 → 有點過 → 快焦 */
-function updateDoneness(s){
-  var d = 0;
-  if (s.mul >= 1.4) d = 1;
-  if (s.mul >= 2.2) d = 2;
-  if (s.mul >= 3.5) d = 3;
-  if (s.done === d) return;
-  s.done = d;
-  s.el.className = 'slot filled cooking d' + d;
-}
-
-function addSmoke(el){
-  var p = document.createElement('div');
-  p.className = 'smoke';
-  p.style.marginLeft = (Math.random() * 60 - 30) + 'px';
-  el.appendChild(p);
-  setTimeout(function(){ if (p.parentNode) p.parentNode.removeChild(p); }, 2300);
-}
-
-/* ---------- 夾起來（見好就收） ---------- */
-function pickUp(idx){
-  var s = G.slots[idx];
-  if (G.phase !== 'cooking' || s.state !== 'cooking') return;
-  s.state = 'taken';
-  var win = s.stake * s.mul;
-  G.cashTotal += win;
-  G.wallet += win;
-  s.el.className = 'slot taken';
-  s.el.querySelector('.fmul').textContent = fmtMul(s.mul);
-  flyText(s.el, '+' + fmt(win));
-  setMsg(s.food.name + ' ' + fmtMul(s.mul) + '　入袋 ' + fmt(win));
+  $('mulBig').className = 'on';
+  $('mulBig').textContent = '1.00x';
+  Snd.play('start');
+  Snd.startSizzle();
+  Snd.setAmbient(AMB_COOK);        // 烤的時候讓位給滋滋聲
+  dimShelf(true);
+  setPanel('烤得剛剛好就夾起來！', '');
   refreshUI();
 }
 
-function burn(s){
-  s.state = 'burnt';
-  s.el.className = 'slot burnt';
-  s.el.querySelector('.fmul').textContent = '焦了';
-  flyText(s.el, '燒焦！', '#ff8a8a');
-  setMsg(s.food.name + ' 烤焦了…… 這一注沒了');
+function dimShelf(on){
+  for (var i = 0; i < 6; i++){
+    $('si' + i).classList.toggle('dim', on && i !== G.foodIdx);
+  }
 }
 
-function flyText(el, txt, color){
+/* ---------- 主迴圈：一直在跑（冒煙不管有沒有在烤都要動） ----------
+   用真實時間差計算，不受螢幕刷新率影響 */
+function loop(now){
+  var dt = (now - G.lastTime) / 1000;
+  G.lastTime = now;
+  if (dt > 0.25) dt = 0.25;          // 切分頁回來時不要一次跳太多
+
+  if (G.phase === 'cooking'){
+    var cdt = G.turbo ? dt * 2.2 : dt;      // TURBO 只加快時間流速，不影響賠率
+    var f = FOODS[G.foodIdx];
+    G.t += cdt;
+    G.mul = Math.exp(f.growth * G.t);
+
+    if (G.mul >= G.burnAt){
+      burn();
+    } else {
+      $('mulBig').textContent = mulTxt(G.mul);
+      $('mulBig').className = 'on' + (G.mul >= 3 ? ' hot' : '');
+      $('btnMainTxt').innerHTML = '夾起來<small>$' + money(G.stake * G.mul) + '</small>';
+      updateDoneness();
+      Snd.setSizzle(Math.min(1, (G.mul - 1) / 4));   // 越烤越大聲
+      if (G.auto.on && G.mul >= G.auto.target) collect();
+    }
+  }
+
+  emitSmoke(dt);
+  updateFire(dt);
+  G.raf = requestAnimationFrame(loop);
+}
+
+/* =========================================================================
+   炭火表演：火光閃爍 ＋ 不定時噴火花
+   ========================================================================= */
+var FIRE = {
+  idle:0.14,      // 待機時的火光強度
+  ready:0.22,     // 食材放上去（還沒開烤）
+  cookBase:0.45,  // 開始烤的基本強度
+  cookMul:0.10,   // 每多 1 倍再加多少（上限 1）
+  sparkMin:0.55,  // 兩次噴火花最短間隔（秒）
+  sparkMax:3.2,   // 最長間隔
+  spots:9         // 同時有幾個火點
+};
+var fire = { t:0, sparkTimer:1.5, spots:[] };
+
+/* 產生一個火點：位置、大小、閃爍頻率、亮度、存活時間全部隨機 */
+function makeEmber(el){
+  var w = 945, h = 670;
+  var r = 110 + Math.random() * 220;               // 直徑
+  el.style.width = el.style.height = r + 'px';
+  el.style.left = (Math.random() * (w - r * 0.4) - r * 0.3).toFixed(0) + 'px';
+  el.style.top  = (Math.random() * (h - r * 0.4) - r * 0.3).toFixed(0) + 'px';
+  el.style.filter = 'hue-rotate(' + (Math.random() * 22 - 10).toFixed(0) + 'deg)';
+  return {
+    el: el,
+    f1: 0.6 + Math.random() * 2.4,                 // 慢波：每個火點頻率都不同
+    f2: 3.5 + Math.random() * 9.5,                 // 快抖
+    p1: Math.random() * 6.283,                     // 起始相位也錯開
+    p2: Math.random() * 6.283,
+    amp: 0.45 + Math.random() * 0.55,              // 這個火點有多亮
+    life: 2.0 + Math.random() * 5.0,               // 活多久（結束後換到別的位置）
+    age: 0
+  };
+}
+function initEmbers(){
+  var box = $('fireSpots');
+  box.innerHTML = '';
+  fire.spots = [];
+  for (var i = 0; i < FIRE.spots; i++){
+    var el = document.createElement('div');
+    el.className = 'ember';
+    box.appendChild(el);
+    var sp = makeEmber(el);
+    sp.age = Math.random() * sp.life;              // 一開始就錯開，不會整批同時換
+    fire.spots.push(sp);
+  }
+}
+
+function updateFire(dt){
+  fire.t += dt;
+
+  var target;
+  if (G.phase === 'cooking')      target = Math.min(1, FIRE.cookBase + (G.mul - 1) * FIRE.cookMul);
+  else if (G.phase === 'ready' || G.phase === 'settle') target = FIRE.ready;
+  else                            target = FIRE.idle;
+
+  // 底層暖光：緩慢呼吸就好
+  var base = 0.80 + 0.20 * Math.sin(fire.t * 1.7 + 0.4);
+  $('fireGlow').style.opacity = Math.max(0, target * 0.42 * base).toFixed(3);
+
+  // 每個火點各自閃爍（頻率、相位、亮度都不一樣），壽命到了就換位置
+  for (var i = 0; i < fire.spots.length; i++){
+    var sp = fire.spots[i];
+    sp.age += dt;
+    if (sp.age >= sp.life){                        // 換到新的隨機位置重生
+      var keep = sp.el;
+      fire.spots[i] = sp = makeEmber(keep);
+    }
+    // 頭尾各 0.7 秒淡入淡出，換位置的瞬間看不出來
+    var k = sp.age / sp.life, env = 1;
+    var fadeK = Math.min(0.35, 0.7 / sp.life);
+    if (k < fadeK)      env = k / fadeK;
+    else if (k > 1 - fadeK) env = (1 - k) / fadeK;
+
+    var slow = 0.5 + 0.5 * Math.sin(sp.p1 + fire.t * sp.f1);
+    var fast = 0.5 + 0.5 * Math.sin(sp.p2 + fire.t * sp.f2);
+    var v = target * sp.amp * env * (0.30 + 0.52 * slow + 0.18 * fast);
+    sp.el.style.opacity = Math.max(0, v).toFixed(3);
+  }
+
+  if (G.phase !== 'cooking') return;               // 只有烤的時候才噴火花
+
+  fire.sparkTimer -= dt;
+  if (fire.sparkTimer <= 0){
+    spawnSparks();
+    // 倍數越高噴得越勤
+    var gap = FIRE.sparkMax - Math.min(FIRE.sparkMax - FIRE.sparkMin, (G.mul - 1) * 0.42);
+    fire.sparkTimer = Math.max(FIRE.sparkMin, gap * (0.55 + Math.random() * 0.9));
+  }
+}
+
+/* 從烤網上隨機一點噴出一叢火花 */
+function spawnSparks(){
+  var x = 150 + Math.random() * 780;               // 烤網範圍內
+  var y = 980 + Math.random() * 270;
+  var n = 8 + Math.floor(Math.random() * 9);
+  var st = $('stage');
+
+  var fl = document.createElement('div');
+  fl.className = 'flare';
+  fl.style.left = x + 'px';
+  fl.style.top  = y + 'px';
+  st.appendChild(fl);
+  setTimeout(function(){ if (fl.parentNode) fl.parentNode.removeChild(fl); }, 600);
+
+  for (var i = 0; i < n; i++){
+    var p = document.createElement('div');
+    p.className = 'spark';
+    var sz = 5 + Math.random() * 9;
+    p.style.width = p.style.height = sz + 'px';
+    p.style.left = x + 'px';
+    p.style.top  = y + 'px';
+    p.style.setProperty('--dx', (Math.random() * 300 - 150).toFixed(0) + 'px');
+    p.style.setProperty('--dy', (-(140 + Math.random() * 330)).toFixed(0) + 'px');
+    p.style.setProperty('--dur', (0.55 + Math.random() * 0.75).toFixed(2) + 's');
+    p.style.animationDelay = (Math.random() * 0.12).toFixed(2) + 's';
+    st.appendChild(p);
+    (function(el){ setTimeout(function(){ if (el.parentNode) el.parentNode.removeChild(el); }, 1600); })(p);
+  }
+
+  Snd.play('crackling');
+}
+
+/* 依照目前狀態決定冒什麼煙、冒多快 */
+function emitSmoke(dt){
+  G.smokeTimer -= dt;
+  if (G.smokeTimer > 0) return;
+
+  if (G.burning){                       // 烤焦了：又濃又急的黑煙
+    addSmoke('s3');
+    G.smokeTimer = 0.10;
+  } else if (G.phase === 'cooking'){    // 烤的時候：倍數越高冒越急
+    addSmoke('s2');
+    G.smokeTimer = Math.max(0.13, 1.1 / G.mul);
+  } else if (G.phase === 'ready' || G.phase === 'settle'){
+    addSmoke('s1');                     // 食材在網子上：煙比待機時多
+    G.smokeTimer = 0.40 + Math.random() * 0.2;
+  } else {                              // 待機：炭火自己的煙
+    addSmoke('s0');
+    G.smokeTimer = 0.32 + Math.random() * 0.4;
+  }
+}
+
+/* 熟度：剛好 → 有點過 → 快焦（生的那層已經淡出了） */
+function updateDoneness(){
+  var d = 1;
+  if (G.mul >= 2.2) d = 2;
+  if (G.mul >= 3.5) d = 3;
+  if (d === G.done) return;
+  G.done = d;
+  $('foodCook').className = 'foodLayer show d' + d;
+}
+
+function addSmoke(kind){
+  var p = document.createElement('div');
+  p.className = 'smoke ' + kind;
+  var x, y;
+  if (kind === 's0'){                    // 待機的微煙：整片烤網隨機冒
+    x = 120 + Math.random() * 840;
+    y = 1050 + Math.random() * 230;
+  } else {                               // 其他都從食材底下冒
+    x = 540 + (Math.random() * 330 - 165);
+    y = 1070 + Math.random() * 150;
+  }
+  p.style.left = x + 'px';
+  p.style.top  = y + 'px';
+  $('stage').appendChild(p);
+  setTimeout(function(){ if (p.parentNode) p.parentNode.removeChild(p); }, 3800);
+}
+
+/* ---------- 夾起來 ---------- */
+function collect(){
+  if (G.phase !== 'cooking') return;
+  G.phase = 'settle';
+
+  Snd.stopSizzle();
+  Snd.play('eat');                                            // 夾起來吃掉的聲音
+  setTimeout(function(){ Snd.play('reward'); }, 110);         // 得獎音效
+  setTimeout(function(){ Snd.playRandom(YUM_KEYS); }, 430);   // 隨機一句讚嘆聲
+  var win = G.stake * G.mul;
+  G.cash += win;
+  $('mulBig').className = 'on';
+  $('mulBig').textContent = mulTxt(G.mul);
+  showFoodWin();
+  flyText('+$' + money(win), '#9cff9c');
+  setPanel(FOODS[G.foodIdx].name + ' ' + mulTxt(G.mul), '+$' + money(win));
+  refreshUI();
+
+  var tier = winTier(G.mul);
+  if (tier > 0){
+    setTimeout(function(){ showBigWin(tier, win, G.mul); }, 950);   // 先看完展示表演，再進大獎
+  } else {
+    setTimeout(endRound, 1500);
+  }
+}
+
+/* 烤得剛好的展示：食材放大、發光、光暈、光環擴散 */
+function showFoodWin(){
+  var w = $('foodWrap'), h = $('foodHalo'), r = $('foodRing');
+  w.classList.remove('pop', 'win');
+  h.classList.remove('on');
+  r.classList.remove('on');
+  void w.offsetWidth;                    // 重新觸發動畫
+  w.classList.add('win');
+  h.classList.add('on');
+  r.classList.add('on');
+}
+
+/* ---------- 烤焦 ---------- */
+function burn(){
+  G.phase = 'settle';
+  G.burning = true;                    // 開始冒黑煙
+  Snd.stopSizzle();
+  Snd.play('burn');
+  G.mul = G.burnAt;
+  $('mulBig').className = 'on burnt';
+  $('mulBig').textContent = mulTxt(G.burnAt);
+  snapCookVisible();                               // 熟的瞬間補滿（避免半透明）
+  $('foodBurnt').className = 'foodLayer show';     // 焦的疊上來淡入
+  clearTimeout(G.fadeTimer);
+  G.fadeTimer = setTimeout(function(){             // 焦的完全出現後，熟的才淡出
+    $('foodCook').classList.remove('show');        // （焦的圖比較小，收掉熟的看起來就像烤縮了）
+  }, 470);
+  flyText('燒焦了！', '#ff7a6a');
+  setPanel(FOODS[G.foodIdx].name + ' 烤焦了…這注沒了', '-$' + money(G.stake), true);
+  refreshUI();
+  setTimeout(endRound, 1900);
+}
+
+/* 把焦掉那張的顯示大小，對齊「烤好」那張 x BURNT_SCALE */
+function syncBurntSize(){
+  var c = $('foodCook'), b = $('foodBurnt');
+  if (!c.naturalWidth || !b.naturalWidth) return;
+  var k = Math.min(640 / c.naturalWidth, 530 / c.naturalHeight, 1);   // 熟的實際顯示比例
+  var h = c.naturalHeight * k * BURNT_SCALE;
+  b.style.maxWidth = 'none';
+  b.style.maxHeight = 'none';
+  b.style.height = h + 'px';
+  b.style.width  = (b.naturalWidth / b.naturalHeight * h) + 'px';
+}
+
+/* 把「熟」那層瞬間補到 100%，並收掉底下的生食材（不走淡入淡出） */
+function snapCookVisible(){
+  var c = $('foodCook');
+  c.classList.add('nofade', 'show');
+  void c.offsetWidth;                 // 強制瀏覽器立刻套用
+  c.classList.remove('nofade');
+  $('foodRaw').classList.remove('show');
+}
+
+function flyText(txt, color){
   var f = document.createElement('div');
   f.className = 'fly';
   f.textContent = txt;
-  if (color) f.style.color = color;
-  el.appendChild(f);
-  setTimeout(function(){ if (f.parentNode) f.parentNode.removeChild(f); }, 1200);
+  f.style.color = color;
+  $('stage').appendChild(f);
+  setTimeout(function(){ if (f.parentNode) f.parentNode.removeChild(f); }, 1500);
 }
 
-/* 一鍵全部夾起 */
-function pickUpAll(){
-  for (var i = 0; i < G.slots.length; i++) pickUp(i);
-}
-
-/* ---------- 結算 ---------- */
+/* ---------- 一局結束：烤網清空 ---------- */
 function endRound(){
-  cancelAnimationFrame(G.raf);
-  G.phase = 'over';
-  var net = G.cashTotal - G.betTotal;
-  $('rBet').textContent = fmt(G.betTotal);
-  $('rPay').textContent = fmt(G.cashTotal);
-  var netEl = $('rNet');
-  netEl.textContent = (net >= 0 ? '+' : '') + fmt(net);
-  netEl.className = 'big ' + (net >= 0 ? 'win' : 'lose');
-  $('resultTitle').textContent = net > 0 ? '這攤賺到了！' : (net === 0 ? '不賺不賠' : '燒過頭了…');
-  $('resultMask').classList.add('show');
+  var last = G.foodIdx;
+  clearTimeout(G.fadeTimer);
+  Snd.setAmbient(AMB_IDLE);        // 回到待機，炭火聲恢復
+  G.phase = 'empty';
+  G.burning = false;                   // 黑煙停止
+  G.foodIdx = -1;
+  G.mul = 1;
+  $('mulBig').className = '';
+  $('foodRaw').className = $('foodCook').className = $('foodBurnt').className = 'foodLayer';
+  $('foodWrap').classList.remove('pop', 'drop', 'win');
+  $('foodHalo').classList.remove('on');
+  $('foodRing').classList.remove('on');
+  dimShelf(false);
+  Array.prototype.forEach.call($('cells').children, function(el){ el.classList.remove('onGrill'); });
   refreshUI();
-}
 
-function nextRound(){
-  $('resultMask').classList.remove('show');
-  G.phase = 'idle';
-  G.betTotal = 0;
-  G.cashTotal = 0;
-  buildSlots();
-  lockShelf(false);
-  $('mainBtn').textContent = '開始烤！';
-  if (G.wallet < BET_OPTIONS[0]){
-    G.wallet = 1000;
-    setMsg('沒錢了，老闆送你 1000 元繼續烤');
+  if (G.auto.on){
+    G.auto.left--;
+    $('autoLeft').textContent = G.auto.left;
+    if (G.auto.left > 0 && G.cash >= stakeOf(last)){
+      setPanel('自動烤　剩 ' + G.auto.left + ' 局', '');
+      setTimeout(function(){                      // 自動放上同一樣食材，繼續烤
+        if (!G.auto.on || G.phase !== 'empty') return;
+        placeFood(last);
+        setTimeout(function(){ if (G.auto.on && G.phase === 'ready') startCooking(); }, 450);
+      }, 400);
+    } else {
+      stopAuto();
+    }
+  } else if (G.cash < minStake()){
+    G.cash = 10000;                       // 錢不夠玩任何一樣了，老闆送你重來
+    setPanel('沒錢了，老闆招待你 $10,000', '');
+    refreshUI();
+    hintCells(true);
   } else {
-    setMsg('挑食材放到烤網上');
+    setPanel('把食材拖到烤網上', '');
+    hintCells(true);
   }
-  refreshUI();
 }
 
-function refreshUI(){
-  $('wallet').textContent = fmt(G.wallet);
-  $('betTotal').textContent = fmt(G.betTotal);
-  $('cashTotal').textContent = fmt(G.cashTotal);
+/* 烤網空著的時候，讓招牌上的食材輕輕閃，提示可以拖 */
+function hintCells(on){
+  Array.prototype.forEach.call($('cells').children, function(el){
+    el.classList.toggle('hint', on);
+  });
 }
+
+/* ---------- AUTO ---------- */
+function startAuto(){
+  if (G.phase !== 'ready'){ $('autoModal').classList.remove('show'); setPanel('先把食材拖到烤網上', '', true); return; }
+  G.auto.on = true;
+  G.auto.left = G.auto.rounds;
+  $('btnAuto').classList.add('on');
+  $('autoLeft').textContent = G.auto.left;
+  $('autoLeft').classList.add('on');
+  $('autoModal').classList.remove('show');
+  startCooking();
+}
+function stopAuto(){
+  G.auto.on = false;
+  $('btnAuto').classList.remove('on');
+  $('autoLeft').classList.remove('on');
+}
+
+/* 更新 BET 彈窗裡的倍率與價目表，還有架上的價格標籤 */
+function refreshBet(){
+  $('betMulV').textContent = '×' + G.betMul;
+  var html = '';
+  FOODS.forEach(function(f, i){
+    var st = stakeOf(i);
+    html += '<div class="betRowItem' + (st > G.cash ? ' poor' : '') + '">' +
+      '<img src="image/icon_' + f.img + '-perfect.png" alt="">' +
+      '<span class="n">' + f.name + '</span>' +
+      '<span class="p">$' + money(st) + '</span></div>';
+  });
+  $('betPrices').innerHTML = html;
+  refreshPriceTags();
+}
+
+/* 架上每一格下面的價格標籤 */
+function refreshPriceTags(){
+  var cells = $('cells').children;
+  FOODS.forEach(function(f, i){
+    var st = stakeOf(i);
+    var tag = $('tag' + i);
+    if (tag) tag.textContent = '$' + money(st);
+    if (cells[i]) cells[i].classList.toggle('tooPoor', st > G.cash);
+  });
+}
+
+/* ---------- UI ---------- */
+function setPanel(msg, score, warn){
+  $('panelMsg').textContent = msg;
+  $('panelScore').textContent = score || '';
+  $('panel').classList.toggle('warn', !!warn);
+}
+function refreshUI(){
+  $('accountCash').textContent = '$' + money(G.cash);
+  $('barCash').textContent = money(G.cash);
+  $('barBet').textContent = (G.phase === 'empty')
+    ? '×' + G.betMul
+    : money(stakeOf(G.foodIdx)) + '　×' + G.betMul;
+  refreshPriceTags();
+
+  var b = $('btnMain'), t = $('btnMainTxt');
+  b.classList.remove('collect', 'dis');
+  if (G.phase === 'cooking'){
+    b.classList.add('collect');
+  } else if (G.phase === 'ready'){
+    t.textContent = '開始烤';
+  } else {
+    b.classList.add('dis');
+    t.innerHTML = '<small>把食材拖<br>到烤網上</small>';
+  }
+  $('btnBet').classList.toggle('dis', G.phase === 'cooking' || G.phase === 'settle');
+  $('btnAuto').classList.toggle('dis', G.phase === 'settle');
+}
+
+function buildModalOpts(){
+  var r;
+  $('betSlider').addEventListener('input', function(){
+    G.betMul = BET_MULTS[parseInt(this.value, 10)];
+    try { localStorage.setItem('gm_betmul', String(G.betMul)); } catch(e){}
+    refreshBet();
+    refreshUI();
+  });
+
+  r = $('autoRounds');
+  AUTO_ROUNDS.forEach(function(v){
+    var b = document.createElement('button');
+    b.className = 'opt' + (v === G.auto.rounds ? ' on' : '');
+    b.textContent = v + ' 局';
+    b.addEventListener('click', function(){ G.auto.rounds = v; markOn(r, b); });
+    r.appendChild(b);
+  });
+  r = $('autoTargets');
+  AUTO_TARGETS.forEach(function(v){
+    var b = document.createElement('button');
+    b.className = 'opt' + (v === G.auto.target ? ' on' : '');
+    b.textContent = v.toFixed(1) + 'x';
+    b.addEventListener('click', function(){ G.auto.target = v; markOn(r, b); });
+    r.appendChild(b);
+  });
+}
+function markOn(row, btn){
+  Array.prototype.forEach.call(row.children, function(x){ x.classList.remove('on'); });
+  btn.classList.add('on');
+}
+
+
+/* =========================================================================
+   音效系統
+   -------------------------------------------------------------------------
+   規則：music/ 裡面有對應的音檔就播音檔；沒有的話就用程式合成一個暫時的聲音。
+   所以你之後只要把音檔丟進 music/ 資料夾（檔名照下面 SFX_FILES），
+   重新整理就會自動換成你的音效，程式一行都不用改。
+   ========================================================================= */
+var SFX_FILES = [
+  'click',     // 按按鈕
+  'pick',      // 從招牌抓起食材
+  'place',     // 食材放到烤網上
+  'start',     // 按下開始烤
+  'sizzle',    // 烤肉的滋滋聲（會循環播放）
+  'eat',       // 夾起來吃掉
+  'burn',      // 烤焦
+  'tick',      // 大獎金額滾動的嗒嗒聲
+  'bonus',     // 小獎／中獎的獎勵音效
+  'jackpot',   // 大獎音效（只有最大獎用）
+  'coin',      // 金錢音效（三階段都會播）
+  'winvoice1', // 小獎的讚嘆聲
+  'winvoice2', // 中獎的讚嘆聲
+  'winvoice3', // 大獎的讚嘆聲
+  'crackling', // 噴火花時的劈啪聲
+  'reward',    // 夾起來成功的得獎音效
+  'ambient',   // 炭火燃燒的環境音（一直小聲循環）
+  'bgm'        // 背景音樂
+];
+
+/* 環境音的音量：待機時比較明顯，烤肉時讓位給滋滋聲 */
+var AMB_IDLE = 0.22, AMB_COOK = 0.07;
+
+/* 夾起來時隨機播一句的讚嘆聲（放幾個就會抽幾個） */
+var YUM_KEYS = ['yum1','yum2','yum3','yum4','yum5','yum6','yum7','yum8'];
+
+/* 每個音效的音量，範圍 0~1（1 = 音檔原本的大小，已經是上限）。
+   ※ 瀏覽器只能「調小」不能「調大」，所以要讓某個音效更大聲，
+      必須用 sound-trimmer.html 的「批次放大音量」把音檔本身弄大聲。
+   覺得哪個太大聲，就把這裡的數字調小。 */
+var SFX_VOL = {
+  click:0.40, pick:0.45, place:0.60, start:0.55,
+  eat:0.95,   burn:0.75, tick:0.25, crackling:0.45, reward:0.58,
+  bonus:0.60, jackpot:0.70, coin:0.55,
+  yum:1.00,        // 夾起來的讚嘆聲（yum1~yum8 共用）★ 最大聲
+  winvoice:1.00,   // 大獎的讚嘆聲（winvoice1~3 共用）★ 最大聲
+  _default:0.55
+};
+
+/* 有人聲在講話的時候，背景音樂／炭火聲／滋滋聲會自動降到這個比例，
+   1 秒後再慢慢回來。這樣人聲才聽得清楚。0.2 = 降到兩成。 */
+var DUCK_LEVEL = 0.20, DUCK_MS = 1100;
+function volFor(key){
+  if (SFX_VOL[key] != null) return SFX_VOL[key];
+  if (key.indexOf('yum') === 0)      return SFX_VOL.yum;
+  if (key.indexOf('winvoice') === 0) return SFX_VOL.winvoice;
+  return SFX_VOL._default;
+}
+/* 三種格式都會找，找到哪個用哪個（sound-trimmer.html 匯出的是 .wav） */
+var SFX_EXT = ['.mp3', '.wav', '.ogg'];
+
+var Snd = {
+  on: true,
+  bgmVol: 0.24,
+  ambVol: AMB_IDLE,
+  ambientEl: null,
+  sizzleVol: 0.12,
+  duck: 1,            // 目前的背景壓低倍率（1 = 沒壓低）
+  duckT: 0,
+  ctx: null,
+  files: {},          // 已經成功載入的音檔
+  sizzleNode: null,   // 合成滋滋聲用
+  sizzleEl: null,     // 音檔版滋滋聲
+  bgmEl: null,
+
+  init: function(){
+    try {
+      this.on = localStorage.getItem('gm_sound') !== 'off';
+      var v = localStorage.getItem('gm_bgmvol');
+      if (v !== null) this.bgmVol = parseFloat(v);
+    } catch(e){}
+    var self = this;
+    SFX_FILES.forEach(function(k){ self.tryLoad(k, 0); });
+    YUM_KEYS.forEach(function(k){ self.tryLoad(k, 0); });
+  },
+
+  /* 依序試 .mp3 / .wav / .ogg，都沒有就用合成音 */
+  tryLoad: function(key, n){
+    if (n >= SFX_EXT.length) return;                 // 三種都沒有，放棄
+    var self = this;
+    var a = new Audio('music/' + key + SFX_EXT[n]);
+    a.preload = 'auto';
+    if (key === 'bgm'){ a.loop = true; a.volume = this.bgmVol; }
+    if (key === 'ambient'){ a.loop = true; a.volume = this.ambVol; }
+    a.addEventListener('canplaythrough', function(){
+      if (self.files[key]) return;
+      self.files[key] = a;
+      if (key === 'bgm')     self.playBgm();         // 載好就試著播
+      if (key === 'ambient') self.playAmbient();
+    });
+    a.addEventListener('error', function(){ self.tryLoad(key, n + 1); });
+  },
+
+  /* 瀏覽器規定：一定要等玩家先點過畫面才能出聲 */
+  unlock: function(){
+    if (!this.ctx){
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    this.playBgm();
+    this.playAmbient();
+  },
+
+  play: function(key){
+    if (!this.on) return;
+    var f = this.files[key];
+    if (f){                                   // 有音檔 → 播音檔
+      try {
+        var n = f.cloneNode();
+        n.volume = Math.max(0, Math.min(1, volFor(key)));
+        n.play();
+      } catch(e){}
+      return;
+    }
+    this.synth(key);                          // 沒音檔 → 合成一個
+  },
+
+  /* 統一把三個背景音的音量重新套用一次（含壓低倍率） */
+  applyBgVolumes: function(){
+    if (this.bgmEl)     this.bgmEl.volume     = Math.min(1, this.bgmVol   * this.duck);
+    if (this.ambientEl) this.ambientEl.volume = Math.min(1, this.ambVol   * this.duck);
+    if (this.sizzleEl)  this.sizzleEl.volume  = Math.min(1, this.sizzleVol * this.duck);
+    if (this.sizzleNode) this.sizzleNode.gain.gain.value = this.sizzleVol * 0.28 * this.duck;
+  },
+
+  /* 有人聲時把背景壓低，之後分兩段慢慢回來（比較不突兀） */
+  duckBg: function(){
+    var self = this;
+    clearTimeout(this.duckT);
+    this.duck = DUCK_LEVEL;
+    this.applyBgVolumes();
+    this.duckT = setTimeout(function(){
+      self.duck = (1 + DUCK_LEVEL) / 2;
+      self.applyBgVolumes();
+      self.duckT = setTimeout(function(){
+        self.duck = 1;
+        self.applyBgVolumes();
+      }, 350);
+    }, DUCK_MS);
+  },
+
+  /* 從一組音效裡隨機挑一個播（例如夾起來的讚嘆聲） */
+  playRandom: function(keys){
+    if (!this.on) return;
+    var have = [], self = this;
+    keys.forEach(function(k){ if (self.files[k]) have.push(k); });
+    if (!have.length) return;                     // 一個檔案都沒有就跳過
+    this.duckBg();                                // 人聲要出來了，背景讓位
+    this.play(have[Math.floor(Math.random() * have.length)]);
+  },
+
+  /* ---------- 以下是「暫時的合成音」，有音檔之後就不會用到 ---------- */
+  beep: function(type, f0, f1, dur, vol, delay){
+    if (!this.ctx) return;
+    var t = this.ctx.currentTime + (delay || 0);
+    var o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(f1, 1), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.ctx.destination);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  noise: function(dur, vol, freq, delay){
+    if (!this.ctx) return;
+    var t = this.ctx.currentTime + (delay || 0);
+    var len = Math.floor(this.ctx.sampleRate * dur);
+    var buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    var src = this.ctx.createBufferSource(); src.buffer = buf;
+    var bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = freq || 2200; bp.Q.value = 0.8;
+    var g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(bp); bp.connect(g); g.connect(this.ctx.destination);
+    src.start(t); src.stop(t + dur);
+  },
+  synth: function(key){
+    if (!this.ctx) return;
+    switch(key){
+      case 'click':   this.beep('square', 900, 600, 0.06, 0.10); break;
+      case 'pick':    this.beep('triangle', 520, 880, 0.10, 0.14); break;
+      case 'place':   this.beep('sine', 260, 90, 0.18, 0.30); this.noise(0.14, 0.10, 900); break;
+      case 'start':   this.beep('triangle', 440, 660, 0.10, 0.16);
+                      this.beep('triangle', 660, 880, 0.12, 0.16, 0.10); break;
+      case 'collect': this.beep('triangle', 660, 660, 0.09, 0.16);
+                      this.beep('triangle', 880, 880, 0.09, 0.16, 0.09);
+                      this.beep('triangle', 1320, 1320, 0.20, 0.18, 0.18); break;
+      case 'burn':    this.beep('sawtooth', 300, 60, 0.55, 0.22);
+                      this.noise(0.7, 0.22, 700); break;
+      case 'tick':    this.beep('square', 1500, 1500, 0.03, 0.05); break;
+      case 'crackling': this.noise(0.18, 0.16, 2600);
+                        this.noise(0.12, 0.10, 5200, 0.06); break;
+      case 'win1':    [523,659,784].forEach(function(f, i){
+                        Snd.beep('triangle', f, f, 0.16, 0.16, i * 0.1); }); break;
+      case 'win2':    [523,659,784,1046,1318].forEach(function(f, i){
+                        Snd.beep('triangle', f, f, 0.18, 0.17, i * 0.1); });
+                      this.noise(0.5, 0.10, 4000); break;
+      case 'win3':    [523,659,784,1046,1318,1568,2093].forEach(function(f, i){
+                        Snd.beep('triangle', f, f, 0.22, 0.18, i * 0.09);
+                        Snd.beep('sine', f / 2, f / 2, 0.3, 0.12, i * 0.09); });
+                      this.noise(0.9, 0.14, 3500);
+                      this.beep('sawtooth', 80, 40, 1.2, 0.20); break;
+    }
+  },
+
+  /* ---------- 滋滋聲（烤肉中一直播，音量隨倍數變大） ---------- */
+  startSizzle: function(){
+    if (!this.on) return;
+    if (this.files.sizzle){
+      var a = this.files.sizzle.cloneNode();
+      a.loop = true; a.volume = Math.min(1, this.sizzleVol * this.duck);
+      try { a.play(); } catch(e){}
+      this.sizzleEl = a;
+      return;
+    }
+    if (!this.ctx) return;
+    var len = Math.floor(this.ctx.sampleRate * 2);
+    var buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    var src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+    var bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3200; bp.Q.value = 0.6;
+    var g = this.ctx.createGain(); g.gain.value = 0.05;
+    src.connect(bp); bp.connect(g); g.connect(this.ctx.destination);
+    src.start();
+    this.sizzleNode = { src:src, gain:g };
+  },
+  setSizzle: function(v){                    // v = 0~1，越接近 1 越大聲
+    this.sizzleVol = Math.min(0.32, 0.10 + v * 0.22);
+    this.applyBgVolumes();
+  },
+  stopSizzle: function(){
+    if (this.sizzleEl){ try { this.sizzleEl.pause(); } catch(e){} this.sizzleEl = null; }
+    if (this.sizzleNode){ try { this.sizzleNode.src.stop(); } catch(e){} this.sizzleNode = null; }
+  },
+
+  /* ---------- 炭火環境音（有 music/ambient.mp3 才會播，一直循環） ---------- */
+  playAmbient: function(){
+    if (!this.on || !this.files.ambient) return;
+    var a = this.files.ambient;
+    a.loop = true;
+    a.volume = this.ambVol;
+    if (!this.ambientEl){
+      this.ambientEl = a;
+      var self = this;
+      a.addEventListener('ended', function(){       // 保險：loop 沒生效就手動重來
+        if (!self.on) return;
+        try { a.currentTime = 0; a.play(); } catch(e){}
+      });
+    }
+    if (a.paused){
+      var pr = a.play();
+      if (pr && pr.catch) pr.catch(function(){});
+    }
+  },
+  setAmbient: function(v){
+    this.ambVol = v;
+    this.applyBgVolumes();
+  },
+
+  /* ---------- 背景音樂（有 music/bgm.mp3 才會播） ---------- */
+  playBgm: function(){
+    if (!this.on || !this.files.bgm) return;
+    var a = this.files.bgm, self = this;
+    a.loop = true;
+    a.volume = this.bgmVol;
+    if (!this.bgmEl){
+      this.bgmEl = a;
+      // 保險：萬一某些瀏覽器 loop 沒生效，播完自己重來
+      a.addEventListener('ended', function(){
+        if (!self.on) return;
+        try { a.currentTime = 0; a.play(); } catch(e){}
+      });
+    }
+    if (a.paused){
+      var pr = a.play();
+      if (pr && pr.catch) pr.catch(function(){});   // 還沒點過畫面會被擋，下次點again
+    }
+  },
+  setBgmVolume: function(v){
+    this.bgmVol = v;
+    try { localStorage.setItem('gm_bgmvol', String(v)); } catch(e){}
+    this.applyBgVolumes();
+  },
+  toggle: function(){
+    this.on = !this.on;
+    try { localStorage.setItem('gm_sound', this.on ? 'on' : 'off'); } catch(e){}
+    if (!this.on){
+      this.stopSizzle();
+      if (this.bgmEl) this.bgmEl.pause();
+      if (this.ambientEl) this.ambientEl.pause();
+    } else {
+      this.unlock();
+      if (G.phase === 'cooking') this.startSizzle();
+    }
+    return this.on;
+  }
+};
+
+
+/* =========================================================================
+   大獎表演（三階段）
+   -------------------------------------------------------------------------
+   夾起來時的倍數決定等級。門檻和演出長度都在 WIN_TIERS 裡，想調就改這裡。
+   ========================================================================= */
+var WIN_TIERS = [
+  { mul:5,  title:'BIG WIN',   sub:'烤得不錯！',   dur:2400, coins:18, snd:'win1' },
+  { mul:15, title:'MEGA WIN',  sub:'大豐收！',     dur:3400, coins:38, snd:'win2' },
+  { mul:40, title:'SUPER WIN', sub:'烤肉大亨！',   dur:4600, coins:70, snd:'win3' }
+];
+
+/* 回傳 0 = 沒中大獎，1/2/3 = 第幾階段 */
+function winTier(mul){
+  var t = 0;
+  for (var i = 0; i < WIN_TIERS.length; i++) if (mul >= WIN_TIERS[i].mul) t = i + 1;
+  return t;
+}
+
+var bw = { open:false, test:false, raf:0, timer:0, tickTimer:0 };
+
+function showBigWin(tier, win, mul, test){
+  var T = WIN_TIERS[tier - 1];
+  var el = $('bigWin');
+  bw.open = true;
+  bw.test = !!test;            // 測試模式：表演結束後不進下一局
+
+  el.className = 'show t' + tier;
+  $('bwTitle').textContent  = T.title;
+  $('bwSub').textContent    = T.sub;
+  $('bwMul').textContent    = mulTxt(mul);
+  $('bwAmount').textContent = '$0.00';
+  $('bwAmount').classList.remove('punch');
+  $('bwCoins').innerHTML = '';
+
+  void el.offsetWidth;
+  el.classList.add('lit');                       // 觸發壓黑 + 彈出動畫
+
+  playWinSfx(tier);
+  if (tier === 3){                               // 大獎才震動畫面
+    var st = $('stage');
+    st.classList.remove('shake'); void st.offsetWidth; st.classList.add('shake');
+  }
+
+  spawnCoins(T.coins, tier);
+
+  // 金額滾動（前快後慢，最後彈一下）
+  var t0 = performance.now(), rollMs = T.dur * 0.62;
+  bw.tickTimer = setInterval(function(){ Snd.play('tick'); }, 110);
+  (function roll(now){
+    var k = Math.min(1, (now - t0) / rollMs);
+    var e = 1 - Math.pow(1 - k, 3);              // easeOutCubic
+    $('bwAmount').textContent = '$' + money(win * e);
+    if (k < 1){ bw.raf = requestAnimationFrame(roll); }
+    else {
+      $('bwAmount').textContent = '$' + money(win);
+      $('bwAmount').classList.add('punch');
+      clearInterval(bw.tickTimer);
+    }
+  })(t0);
+
+  bw.timer = setTimeout(closeBigWin, T.dur);     // 時間到自動關
+}
+
+/* 大獎音效分層：
+     三階段都播「金錢」；最大獎播「大獎音效」，其他兩階段播「獎勵音效」；
+     再各自配一句該階段專屬的讚嘆聲。 */
+function playWinSfx(tier){
+  var main = (tier === 3) ? 'jackpot' : 'bonus';
+  if (!Snd.files[main]){ Snd.play('win' + tier); return; }   // 沒音檔就用合成音
+  Snd.play(main);
+  setTimeout(function(){ Snd.play('coin'); }, 160);
+  setTimeout(function(){ Snd.duckBg(); Snd.play('winvoice' + tier); }, 430);
+}
+
+function spawnCoins(n, tier){
+  var box = $('bwCoins');
+  for (var i = 0; i < n; i++){
+    var c = document.createElement('div');
+    var still = Math.random() < 0.25;               // 四分之一是不旋轉的變化款
+    c.className = 'coin' + (still ? ' still' : '');
+
+    var h = 54 + Math.random() * 54;                // 金幣高度 54~108
+    c.style.height = h + 'px';
+    c.style.width  = (h * (still ? 1.04 : 0.72)).toFixed(0) + 'px';   // 依素材比例
+
+    c.style.setProperty('--dx',  (Math.random() * 1100 - 550).toFixed(0) + 'px');
+    c.style.setProperty('--dy',  (-(900 + Math.random() * 900)).toFixed(0) + 'px');
+    c.style.setProperty('--rot', (Math.random() * 900 - 450).toFixed(0) + 'deg');
+    c.style.setProperty('--dur', (1.6 + Math.random() * 1.6).toFixed(2) + 's');
+    c.style.setProperty('--spin', (0.32 + Math.random() * 0.5).toFixed(2) + 's');
+    if (Math.random() < 0.5) c.style.animationDirection = 'normal, reverse';  // 反方向轉
+    c.style.animationDelay = (Math.random() * (tier === 1 ? 0.6 : 1.6)).toFixed(2) + 's';
+
+    box.appendChild(c);
+  }
+}
+
+function closeBigWin(){
+  if (!bw.open) return;
+  bw.open = false;
+  cancelAnimationFrame(bw.raf);
+  clearTimeout(bw.timer);
+  clearInterval(bw.tickTimer);
+
+  var el = $('bigWin');
+  el.classList.add('out');
+  setTimeout(function(){
+    el.className = '';
+    el.classList.remove('out');
+    $('bwCoins').innerHTML = '';
+    if (!bw.test) endRound();                    // 表演結束才進下一局
+    bw.test = false;
+  }, 400);
+}
+
+/* 點畫面可以提前結束表演 */
+$('bigWin').addEventListener('click', closeBigWin);
+
+
+/* =========================================================================
+   機率設定（漢堡選單 → 🎲 機率設定）
+   -------------------------------------------------------------------------
+   焦掉倍數的公式是   burnAt = 保底倍數 / (1 - 亂數 x 風險)
+   所以「玩家在 m 倍收手成功的機率」可以直接算出來：
+       P(m) = 1 - (1 - 保底 / m) / 風險        （m <= 保底 時必定成功）
+   長期回報率（RTP）就是 m x P(m)。
+   ========================================================================= */
+var ODDS_DEF = FOODS.map(function(f){
+  return { growth:f.growth, safeFloor:f.safeFloor, riskShare:f.riskShare };
+});
+var ODDS_SHOW = [2, 5, 10];        // 面板上要顯示哪幾個倍數的成功率
+
+/* 這一局要押多少錢＝食材價格 x 倍率 */
+function stakeOf(i){
+  return FOODS[i].price * G.betMul;
+}
+/* 最便宜的一注（拿來判斷錢夠不夠玩） */
+function minStake(){
+  var m = Infinity;
+  FOODS.forEach(function(f){ m = Math.min(m, f.price * G.betMul); });
+  return m;
+}
+
+/* 在 m 倍收手成功的機率（0~1） */
+function pSurvive(f, m){
+  if (m <= f.safeFloor) return 1;
+  var r = (1 - f.safeFloor / m) / f.riskShare;
+  return Math.max(0, Math.min(1, 1 - r));
+}
+
+function saveOdds(){
+  try {
+    localStorage.setItem('gm_odds', JSON.stringify({
+      bias: parseInt($('oddsBias').value, 10),
+      foods: FOODS.map(function(f){
+        return { growth:f.growth, safeFloor:f.safeFloor, riskShare:f.riskShare };
+      })
+    }));
+  } catch(e){}
+}
+function loadOdds(){
+  try {
+    var d = JSON.parse(localStorage.getItem('gm_odds') || 'null');
+    if (!d) return;
+    if (d.foods) d.foods.forEach(function(o, i){
+      if (!FOODS[i]) return;
+      FOODS[i].growth    = o.growth;
+      FOODS[i].safeFloor = o.safeFloor;
+      FOODS[i].riskShare = o.riskShare;
+    });
+    if (d.bias) $('oddsBias').value = d.bias;
+  } catch(e){}
+}
+
+/* 整體難度：一次調整所有食材的保底倍數 */
+function applyBias(){
+  var b = parseInt($('oddsBias').value, 10) / 100;
+  $('oddsBiasV').textContent = b === 1 ? '標準 100%' : (b * 100).toFixed(0) + '%';
+  FOODS.forEach(function(f, i){
+    f.safeFloor = Math.max(1.02, ODDS_DEF[i].safeFloor * b);
+  });
+  buildOdds();
+  saveOdds();
+  buildInfo();                      // 說明頁的數字也一起更新
+}
+
+function buildOdds(){
+  var html = '';
+  FOODS.forEach(function(f, i){
+    html += '<div class="oddsCard">' +
+      '<div class="oddsHead"><img src="image/icon_' + f.img + '-perfect.png" alt="">' +
+        '<span class="nm">' + f.name + '</span>' +
+        '<span style="font-size:22px;color:' + riskColor(f.risk) + '">' + f.risk + '</span></div>' +
+      '<div class="oddsFields">' +
+        oddsField(i, 'safeFloor', '保底倍數', 0.01) +
+        oddsField(i, 'riskShare', '風險 0~1', 0.01) +
+        oddsField(i, 'growth',    '成長速度', 0.005) +
+      '</div>' +
+      '<div class="oddsRate" id="oddsRate' + i + '">' + rateText(f) + '</div>' +
+    '</div>';
+  });
+  $('oddsList').innerHTML = html;
+
+  FOODS.forEach(function(f, i){
+    ['safeFloor', 'riskShare', 'growth'].forEach(function(k){
+      var el = $('odds_' + k + '_' + i);
+      el.addEventListener('input', function(){
+        var v = parseFloat(this.value);
+        if (isNaN(v)) return;
+        if (k === 'safeFloor') v = Math.max(1.01, v);
+        if (k === 'riskShare') v = Math.max(0.05, Math.min(0.999, v));
+        if (k === 'growth')    v = Math.max(0.01, v);
+        FOODS[i][k] = v;
+        $('oddsRate' + i).innerHTML = rateText(FOODS[i]);
+        saveOdds();
+        buildInfo();
+      });
+    });
+  });
+}
+function oddsField(i, key, label, step){
+  return '<div class="oddsF"><label>' + label + '</label>' +
+    '<input type="number" step="' + step + '" id="odds_' + key + '_' + i +
+    '" value="' + FOODS[i][key] + '"></div>';
+}
+function rateText(f){
+  var parts = ODDS_SHOW.map(function(m){
+    var p = pSurvive(f, m), rtp = m * p * 100;
+    var cls = (rtp >= 88 && rtp <= 100) ? 'rtp' : 'rtp bad';
+    return '在 <b>' + m + 'x</b> 收手：成功率 <b>' + (p * 100).toFixed(1) + '%</b>' +
+           '　回報 <span class="' + cls + '">' + rtp.toFixed(1) + '%</span>';
+  });
+  return parts.join('<br>');
+}
+
+$('menuTest').addEventListener('click', function(){
+  $('menuPanel').classList.remove('show');
+  $('testModal').classList.add('show');
+});
+Array.prototype.forEach.call(document.querySelectorAll('#testModal [data-tier]'), function(b){
+  b.addEventListener('click', function(){
+    var tier = Number(b.dataset.tier);
+    var mul  = WIN_TIERS[tier - 1].mul * 1.6;      // 拿一個該等級的代表倍數來示範
+    $('testModal').classList.remove('show');
+    Snd.unlock();
+    showBigWin(tier, stakeOf(G.foodIdx >= 0 ? G.foodIdx : 3) * mul, mul, true);
+  });
+});
+
+$('menuOdds').addEventListener('click', function(){
+  $('menuPanel').classList.remove('show');
+  buildOdds();
+  $('oddsModal').classList.add('show');
+});
+$('oddsBias').addEventListener('input', applyBias);
+$('oddsReset').addEventListener('click', function(){
+  FOODS.forEach(function(f, i){
+    f.growth    = ODDS_DEF[i].growth;
+    f.safeFloor = ODDS_DEF[i].safeFloor;
+    f.riskShare = ODDS_DEF[i].riskShare;
+  });
+  $('oddsBias').value = 100;
+  $('oddsBiasV').textContent = '標準 100%';
+  buildOdds();
+  saveOdds();
+  buildInfo();
+});
 
 /* ---------- 綁定 ---------- */
-$('mainBtn').addEventListener('click', function(){
-  if (G.phase === 'idle') startCooking();
-  else if (G.phase === 'cooking') pickUpAll();
+document.addEventListener('pointerdown', function(){ Snd.unlock(); });   // 第一次點畫面才能出聲
+document.addEventListener('click', function(e){
+  var t = e.target.closest ? e.target.closest('.btn, .opt, .closeBtn, .cell, .menuItem') : null;
+  if (t && t.id !== 'btnMain') Snd.play('click');
 });
-$('resultOk').addEventListener('click', nextRound);
+
+$('btnMain').addEventListener('click', function(){
+  if (G.phase === 'ready') startCooking();
+  else if (G.phase === 'cooking') collect();
+});
+$('btnTurbo').addEventListener('click', function(){
+  G.turbo = !G.turbo;
+  $('btnTurbo').classList.toggle('on', G.turbo);
+});
+$('btnBet').addEventListener('click', function(){ $('betModal').classList.add('show'); });
+$('btnAuto').addEventListener('click', function(){
+  if (G.auto.on){ stopAuto(); setPanel('已停止自動烤', ''); return; }
+  $('autoModal').classList.add('show');
+});
+$('autoStart').addEventListener('click', startAuto);
+/* 漢堡選單：開關面板 */
+$('btnMenu').addEventListener('click', function(e){
+  e.stopPropagation();
+  $('menuPanel').classList.toggle('show');
+});
+$('menuPanel').addEventListener('click', function(e){ e.stopPropagation(); });
+document.addEventListener('click', function(){ $('menuPanel').classList.remove('show'); });
+$('menuClose').addEventListener('click', function(){ $('menuPanel').classList.remove('show'); });
+$('menuSound').addEventListener('click', function(){
+  var on = Snd.toggle();
+  $('menuSound').textContent = (on ? '🔊' : '🔇') + '　音效：' + (on ? '開' : '關');
+});
+$('menuBgmVol').addEventListener('input', function(){
+  Snd.setBgmVolume(parseFloat(this.value));
+});
+$('menuInfo').addEventListener('click', function(){
+  $('menuPanel').classList.remove('show');
+  $('infoModal').classList.add('show');
+});
+Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function(b){
+  b.addEventListener('click', function(){ $(b.dataset.close).classList.remove('show'); });
+});
 
 /* ---------- 啟動 ---------- */
-buildShelf();
-buildSlots();
-buildBetRow();
+if (!HAS_RAW_ART) document.documentElement.classList.add('fakeRaw');
+Snd.init();
+$('menuSound').textContent = (Snd.on ? '🔊' : '🔇') + '　音效：' + (Snd.on ? '開' : '關');
+$('menuBgmVol').value = Snd.bgmVol;
+try {
+  var bm = parseFloat(localStorage.getItem('gm_betmul'));
+  if (BET_MULTS.indexOf(bm) >= 0) G.betMul = bm;
+} catch(e){}
+$('betSlider').value = BET_MULTS.indexOf(G.betMul);
+refreshBet();
+loadOdds();
+buildInfo();
+buildOdds();
+$('oddsBiasV').textContent = ($('oddsBias').value == 100)
+  ? '標準 100%' : $('oddsBias').value + '%';
+preload();
+$('foodCook').addEventListener('load', syncBurntSize);
+$('foodBurnt').addEventListener('load', syncBurntSize);
+buildCells();
+G.lastTime = performance.now();
+G.raf = requestAnimationFrame(loop);   // 冒煙的循環從頭到尾都在跑
+for (var k = 0; k < 6; k++){           // 一開畫面就先鋪幾縷煙，不用等它累積
+  (function(d){ setTimeout(function(){ addSmoke('s0'); }, d); })(k * 260);
+}
+buildModalOpts();
+initEmbers();            // 建立隨機火點
+hintCells(true);
 refreshUI();
 fitStage();
 </script>

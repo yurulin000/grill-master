@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>音效剪輯工具</title>
+<style>
+  * { box-sizing:border-box; }
+  body {
+    margin:0; padding:24px 20px 60px;
+    background:#14161c; color:#e8e2d6;
+    font-family:"Microsoft JhengHei","Segoe UI",Arial,sans-serif;
+  }
+  h1 { font-size:24px; color:#ffd24d; margin:0 0 4px; }
+  .sub { font-size:14px; color:#8c93a0; margin-bottom:18px; }
+  .wrap { max-width:1100px; margin:0 auto; }
+
+  .panel {
+    background:#1d212a; border:1px solid #333a48; border-radius:12px;
+    padding:18px; margin-bottom:16px;
+  }
+  .panel h2 { font-size:16px; color:#ffd24d; margin:0 0 12px; }
+
+  /* 拖放區 */
+  #drop {
+    border:2px dashed #4a556a; border-radius:12px;
+    padding:34px; text-align:center; color:#8c93a0;
+    cursor:pointer; transition:.15s;
+  }
+  #drop.hi { border-color:#ffd24d; background:rgba(255,210,77,.08); color:#ffd24d; }
+  #drop b { color:#e8e2d6; }
+
+  /* 波形 */
+  canvas { display:block; width:100%; border-radius:8px; background:#0e1015; cursor:crosshair; }
+  #overview { height:70px; margin-bottom:8px; cursor:pointer; }
+  #wave { height:200px; }
+  .axis { display:flex; justify-content:space-between; font-size:12px; color:#6f7686; margin-top:4px; }
+
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:14px; }
+  .row .lbl { font-size:14px; color:#a8b0be; min-width:74px; }
+
+  button {
+    background:#2c3444; color:#e8e2d6; border:1px solid #46506a;
+    border-radius:8px; padding:9px 15px; font-size:14px; cursor:pointer;
+    font-family:inherit;
+  }
+  button:hover { background:#39445a; }
+  button:active { transform:scale(.97); }
+  button.pri { background:linear-gradient(#ffd24d,#e89b1c); color:#3a2600; border:none; font-weight:bold; }
+  button.pri:hover { filter:brightness(1.08); }
+  button.on { background:#1f6f3f; border-color:#39b06a; color:#dfffe9; }
+  button:disabled { opacity:.35; cursor:not-allowed; }
+
+  input[type=number] {
+    width:110px; background:#0e1015; color:#e8e2d6; border:1px solid #46506a;
+    border-radius:8px; padding:8px 10px; font-size:14px; font-family:inherit;
+  }
+  input[type=text] {
+    width:220px; background:#0e1015; color:#e8e2d6; border:1px solid #46506a;
+    border-radius:8px; padding:8px 10px; font-size:14px; font-family:inherit;
+  }
+  input[type=range] { width:190px; vertical-align:middle; }
+  select {
+    background:#0e1015; color:#e8e2d6; border:1px solid #46506a;
+    border-radius:8px; padding:8px 10px; font-size:14px; font-family:inherit;
+  }
+
+  .info { font-size:14px; color:#a8b0be; line-height:1.9; }
+  .info b { color:#ffd24d; }
+  .hint { font-size:13px; color:#7d8493; line-height:1.7; }
+  .hint code { background:#0e1015; padding:2px 6px; border-radius:4px; color:#ffd24d; }
+  .warn { color:#ff9a6a; }
+  .ok { color:#8fe08f; }
+  .hide { display:none; }
+  .batchRow {
+    display:flex; align-items:center; gap:12px;
+    padding:9px 12px; border-radius:8px; background:#0e1015; margin-bottom:6px;
+    font-size:13px;
+  }
+  .batchRow .nm { flex:1; color:#e8e2d6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .batchRow .pk { color:#8c93a0; width:120px; text-align:right; }
+  .batchRow .gn { color:#8fe08f; width:110px; text-align:right; font-weight:bold; }
+  #dropBatch {
+    border:2px dashed #4a556a; border-radius:12px;
+    padding:26px; text-align:center; color:#8c93a0; cursor:pointer; transition:.15s;
+  }
+  #dropBatch.hi { border-color:#8fe08f; background:rgba(143,224,143,.08); color:#8fe08f; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>🎬 音效剪輯工具</h1>
+  <div class="sub">剪一段、加淡入淡出、存成音檔。不用安裝任何軟體，全部在你自己的電腦上處理，不會上傳。</div>
+
+  <!-- 1. 載入 -->
+  <div class="panel">
+    <h2>1　載入音檔</h2>
+    <div id="drop">
+      把音檔<b>拖到這裡</b>，或點一下選檔案<br>
+      <span style="font-size:13px">支援 mp3 / wav / ogg / m4a</span>
+    </div>
+    <input type="file" id="file" accept="audio/*" class="hide">
+    <div class="info" id="fileInfo" style="margin-top:12px"></div>
+  </div>
+
+  <!-- 2. 選取 -->
+  <div class="panel hide" id="editPanel">
+    <h2>2　選要留下來的那一段</h2>
+
+    <canvas id="overview"></canvas>
+    <div class="hint" style="margin-bottom:14px">↑ 整首歌的全貌。黃色框是你選的範圍，可以直接在上面拖曳。</div>
+
+    <canvas id="wave"></canvas>
+    <div class="axis"><span id="axL">0:00</span><span id="axR">0:00</span></div>
+    <div class="hint" style="margin-top:6px">↑ 放大檢視。在上面<b>左右拖曳</b>就是選取範圍。</div>
+
+    <div class="row">
+      <span class="lbl">縮放</span>
+      <button id="zoomSel">放大到選取範圍</button>
+      <button id="zoomIn">＋ 放大</button>
+      <button id="zoomOut">－ 縮小</button>
+      <button id="zoomAll">顯示全部</button>
+    </div>
+
+    <div class="row">
+      <span class="lbl">開始</span>
+      <input type="number" id="inStart" step="0.01" min="0">
+      <span style="color:#6f7686">秒</span>
+      <span class="lbl" style="margin-left:16px">結束</span>
+      <input type="number" id="inEnd" step="0.01" min="0">
+      <span style="color:#6f7686">秒</span>
+      <span class="info" style="margin-left:16px">長度：<b id="selLen">0.00</b> 秒</span>
+    </div>
+
+    <div class="row">
+      <span class="lbl">試聽</span>
+      <button class="pri" id="btnPlay">▶ 播放選取範圍</button>
+      <button id="btnLoop">🔁 循環播放（檢查接縫）</button>
+      <button id="btnStop">■ 停止</button>
+    </div>
+  </div>
+
+  <!-- 3. 加工 -->
+  <div class="panel hide" id="fxPanel">
+    <h2>3　修飾</h2>
+    <div class="row">
+      <span class="lbl">淡入</span>
+      <input type="range" id="fadeIn" min="0" max="500" step="5" value="20">
+      <span id="fadeInV" class="info"><b>20</b> 毫秒</span>
+    </div>
+    <div class="row">
+      <span class="lbl">淡出</span>
+      <input type="range" id="fadeOut" min="0" max="500" step="5" value="20">
+      <span id="fadeOutV" class="info"><b>20</b> 毫秒</span>
+    </div>
+    <div class="row">
+      <span class="lbl">速率</span>
+      <input type="range" id="rate" min="25" max="250" step="5" value="100">
+      <span id="rateV" class="info"><b>1.00</b> 倍（原速）</span>
+      <button id="rateReset" style="margin-left:10px">回到原速</button>
+    </div>
+
+    <div class="row">
+      <span class="lbl">音量</span>
+      <input type="range" id="gain" min="0" max="200" step="5" value="100">
+      <span id="gainV" class="info"><b>100</b>%</span>
+      <button id="btnNorm" style="margin-left:10px">自動調到最大音量</button>
+    </div>
+    <div class="row">
+      <span class="lbl">聲道</span>
+      <button id="btnMono">轉成單聲道（檔案小一半）</button>
+      <span class="info" id="monoV">目前：立體聲</span>
+    </div>
+    <div class="hint" style="margin-top:10px">
+      ⏩ <b>速率</b>會像轉快／轉慢卡帶一樣，<b>音調也會跟著變</b>（變快＝變尖，變慢＝變低沉）。
+      拿來把太長的音效縮短、或把聲音調得更厚實很好用。長度會跟著改變。
+    </div>
+    <div class="hint" style="margin-top:12px">
+      💡 要做<b>循環播放</b>的音效（例如烤肉的滋滋聲），淡入淡出各留 <code>20~40 毫秒</code> 就好——
+      太長的話每次循環都會聽到音量忽大忽小。設定完記得按上面的「🔁 循環播放」聽聽看接縫順不順。
+    </div>
+  </div>
+
+  <!-- 4. 匯出 -->
+  <div class="panel hide" id="outPanel">
+    <h2>4　存檔</h2>
+    <div class="row">
+      <span class="lbl">用途</span>
+      <select id="preset">
+        <option value="">－ 自己輸入檔名 －</option>
+        <option value="sizzle">sizzle　烤肉的滋滋聲（循環）</option>
+        <option value="bgm">bgm　背景音樂（循環）</option>
+        <option value="click">click　按按鈕</option>
+        <option value="pick">pick　抓起食材</option>
+        <option value="place">place　食材放上烤網</option>
+        <option value="start">start　按下開始烤</option>
+        <option value="collect">collect　成功夾起來</option>
+        <option value="burn">burn　烤焦了</option>
+      </select>
+      <input type="text" id="outName" value="output" style="margin-left:10px">
+      <span style="color:#6f7686">.wav</span>
+    </div>
+    <div class="row">
+      <button class="pri" id="btnSave" style="padding:12px 26px; font-size:16px">💾 下載音檔</button>
+      <span class="info" id="sizeInfo"></span>
+    </div>
+    <div class="hint" style="margin-top:12px">
+      存好之後，把檔案放到遊戲的 <code>music</code> 資料夾裡，重新整理遊戲就會自動換掉。
+      <br>（遊戲會自動找 <code>.mp3</code>、<code>.wav</code>、<code>.ogg</code> 三種格式，所以存成 wav 也可以直接用。）
+    </div>
+  </div>
+
+  <!-- 批次放大音量 -->
+  <div class="panel">
+    <h2>🔊　批次放大音量</h2>
+    <div class="hint" style="margin-bottom:12px">
+      一次丟一堆音檔進來，程式會把每個檔案<b>各自放大到接近最大音量</b>再存出來。
+      人聲、讚嘆聲這種錄得太小聲的最適合。<br>
+      （網頁只能把聲音「調小」不能「調大」，所以太小聲的音效一定要從音檔本身處理。）
+    </div>
+    <div id="dropBatch">
+      把<b>多個音檔</b>拖到這裡，或點一下選檔案（可以複選）
+    </div>
+    <input type="file" id="batchFile" accept="audio/*" multiple class="hide">
+
+    <div class="row">
+      <span class="lbl">目標音量</span>
+      <input type="range" id="batchTarget" min="50" max="100" step="5" value="95">
+      <span id="batchTargetV" class="info"><b>95</b>%（建議 90~95，留一點餘裕不破音）</span>
+    </div>
+    <div class="row">
+      <span class="lbl">聲道</span>
+      <button id="batchMono">轉成單聲道</button>
+      <span class="info" id="batchMonoV">目前：保持原樣</span>
+    </div>
+
+    <div id="batchList" style="margin-top:14px"></div>
+
+    <div class="row">
+      <button class="pri" id="batchSave" style="padding:12px 26px; font-size:16px" disabled>
+        💾 全部下載</button>
+      <span class="info" id="batchInfo"></span>
+    </div>
+    <div class="hint" style="margin-top:10px">
+      瀏覽器第一次一口氣下載多個檔案時會問「是否允許」，按<b>允許</b>。
+      下載完把檔案放進遊戲的 <code>music</code> 資料夾，<b>檔名要跟原本一樣</b>（副檔名變 .wav 沒關係）。
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* =========================================================================
+   音效剪輯工具
+   全部在瀏覽器裡處理，檔案不會傳到任何地方。
+   ========================================================================= */
+var ctx = null;          // AudioContext
+var buf = null;          // 原始音檔（解碼後）
+var peaks = null;        // 波形資料（給畫圖用）
+var view = { a:0, b:0 }; // 目前顯示的時間範圍
+var sel  = { a:0, b:0 }; // 選取的時間範圍
+var src = null;          // 正在播放的音源
+var looping = false;
+var mono = false;
+
+function $(id){ return document.getElementById(id); }
+function fmtT(t){
+  var m = Math.floor(t / 60), s = t - m * 60;
+  return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
+}
+function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+
+/* ---------- 載入檔案 ---------- */
+$('drop').addEventListener('click', function(){ $('file').click(); });
+$('file').addEventListener('change', function(){ if (this.files[0]) load(this.files[0]); });
+['dragenter','dragover'].forEach(function(ev){
+  $('drop').addEventListener(ev, function(e){ e.preventDefault(); this.classList.add('hi'); });
+});
+['dragleave','drop'].forEach(function(ev){
+  $('drop').addEventListener(ev, function(e){ e.preventDefault(); this.classList.remove('hi'); });
+});
+$('drop').addEventListener('drop', function(e){
+  if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]);
+});
+
+function load(file){
+  $('fileInfo').innerHTML = '讀取中…';
+  var fr = new FileReader();
+  fr.onload = function(){
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    ctx.decodeAudioData(fr.result, function(b){
+      buf = b;
+      mono = (b.numberOfChannels === 1);
+      sel.a = 0; sel.b = Math.min(b.duration, 5);       // 預設先選前 5 秒
+      view.a = 0; view.b = b.duration;
+      buildPeaks();
+      $('fileInfo').innerHTML =
+        '<b>' + file.name + '</b>　｜　長度 ' + fmtT(b.duration) +
+        '　｜　' + b.sampleRate + ' Hz　｜　' + (b.numberOfChannels === 1 ? '單聲道' : '立體聲') +
+        '　｜　原始檔 ' + (file.size / 1048576).toFixed(2) + ' MB';
+      $('editPanel').classList.remove('hide');
+      $('fxPanel').classList.remove('hide');
+      $('outPanel').classList.remove('hide');
+      $('monoV').textContent = '目前：' + (mono ? '單聲道' : '立體聲');
+      draw(); syncInputs();
+    }, function(){
+      $('fileInfo').innerHTML = '<span class="warn">這個檔案讀不出來，換一個試試（建議 mp3 或 wav）。</span>';
+    });
+  };
+  fr.readAsArrayBuffer(file);
+}
+
+/* ---------- 波形資料：先算好每個取樣點的最大最小值，畫起來才快 ---------- */
+var PEAK_N = 8000;
+function buildPeaks(){
+  var d0 = buf.getChannelData(0);
+  var d1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : d0;
+  var step = Math.max(1, Math.floor(d0.length / PEAK_N));
+  var n = Math.floor(d0.length / step);
+  peaks = { min:new Float32Array(n), max:new Float32Array(n), step:step, n:n };
+  for (var i = 0; i < n; i++){
+    var lo = 1, hi = -1;
+    for (var j = 0; j < step; j++){
+      var k = i * step + j;
+      var v = (d0[k] + d1[k]) / 2;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    peaks.min[i] = lo; peaks.max[i] = hi;
+  }
+}
+
+/* ---------- 畫波形 ---------- */
+function setupCanvas(c){
+  var r = window.devicePixelRatio || 1;
+  c.width = c.clientWidth * r;
+  c.height = c.clientHeight * r;
+  var g = c.getContext('2d');
+  g.setTransform(r, 0, 0, r, 0, 0);
+  return g;
+}
+function drawWave(c, t0, t1, showSel){
+  var g = setupCanvas(c);
+  var W = c.clientWidth, H = c.clientHeight, mid = H / 2;
+  g.clearRect(0, 0, W, H);
+  if (!buf) return;
+
+  // 選取範圍的底色
+  if (showSel){
+    var x1 = (sel.a - t0) / (t1 - t0) * W;
+    var x2 = (sel.b - t0) / (t1 - t0) * W;
+    g.fillStyle = 'rgba(255,210,77,.13)';
+    g.fillRect(x1, 0, x2 - x1, H);
+    g.strokeStyle = '#ffd24d'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x1, 0); g.lineTo(x1, H); g.moveTo(x2, 0); g.lineTo(x2, H); g.stroke();
+  }
+
+  // 波形
+  var spp = buf.sampleRate / peaks.step;            // 每秒幾個 peak
+  g.fillStyle = showSel ? '#5f9bd6' : '#46536a';
+  for (var x = 0; x < W; x++){
+    var t = t0 + (x / W) * (t1 - t0);
+    var i = Math.floor(t * spp);
+    if (i < 0 || i >= peaks.n) continue;
+    var i2 = Math.max(i + 1, Math.floor((t0 + ((x + 1) / W) * (t1 - t0)) * spp));
+    var lo = 1, hi = -1;
+    for (var k = i; k < i2 && k < peaks.n; k++){
+      if (peaks.min[k] < lo) lo = peaks.min[k];
+      if (peaks.max[k] > hi) hi = peaks.max[k];
+    }
+    if (hi < lo) continue;
+    g.fillRect(x, mid - hi * mid * 0.95, 1, Math.max(1, (hi - lo) * mid * 0.95));
+  }
+
+  // 中線
+  g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0, mid); g.lineTo(W, mid); g.stroke();
+
+  // 播放游標
+  if (showSel && playT >= t0 && playT <= t1){
+    var px = (playT - t0) / (t1 - t0) * W;
+    g.strokeStyle = '#8fe08f'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(px, 0); g.lineTo(px, H); g.stroke();
+  }
+}
+function draw(){
+  if (!buf) return;
+  drawWave($('overview'), 0, buf.duration, true);
+  drawWave($('wave'), view.a, view.b, true);
+  $('axL').textContent = fmtT(view.a);
+  $('axR').textContent = fmtT(view.b);
+  $('selLen').textContent = ((sel.b - sel.a) / getRate()).toFixed(2);
+  estimateSize();
+}
+window.addEventListener('resize', draw);
+
+/* ---------- 在波形上拖曳選取 ---------- */
+function bindDrag(c, getRange){
+  var dragging = false, anchor = 0;
+  function tAt(e){
+    var r = c.getBoundingClientRect();
+    var rg = getRange();
+    return clamp(rg.a + ((e.clientX - r.left) / r.width) * (rg.b - rg.a), 0, buf.duration);
+  }
+  c.addEventListener('pointerdown', function(e){
+    if (!buf) return;
+    c.setPointerCapture(e.pointerId);
+    dragging = true; anchor = tAt(e);
+    sel.a = sel.b = anchor;
+    draw(); syncInputs();
+  });
+  c.addEventListener('pointermove', function(e){
+    if (!dragging) return;
+    var t = tAt(e);
+    sel.a = Math.min(anchor, t); sel.b = Math.max(anchor, t);
+    draw(); syncInputs();
+  });
+  c.addEventListener('pointerup', function(){
+    dragging = false;
+    if (sel.b - sel.a < 0.02){ sel.b = Math.min(buf.duration, sel.a + 1); draw(); syncInputs(); }
+  });
+}
+bindDrag($('overview'), function(){ return { a:0, b:buf.duration }; });
+bindDrag($('wave'),     function(){ return view; });
+
+/* ---------- 數字輸入 ---------- */
+function syncInputs(){
+  $('inStart').value = sel.a.toFixed(2);
+  $('inEnd').value   = sel.b.toFixed(2);
+}
+$('inStart').addEventListener('input', function(){
+  sel.a = clamp(parseFloat(this.value) || 0, 0, buf.duration);
+  if (sel.b <= sel.a) sel.b = Math.min(buf.duration, sel.a + 0.1);
+  draw();
+});
+$('inEnd').addEventListener('input', function(){
+  sel.b = clamp(parseFloat(this.value) || 0, 0, buf.duration);
+  if (sel.a >= sel.b) sel.a = Math.max(0, sel.b - 0.1);
+  draw();
+});
+
+/* ---------- 縮放 ---------- */
+$('zoomSel').addEventListener('click', function(){
+  var pad = (sel.b - sel.a) * 0.25 + 0.05;
+  view.a = clamp(sel.a - pad, 0, buf.duration);
+  view.b = clamp(sel.b + pad, 0, buf.duration);
+  draw();
+});
+function zoom(f){
+  var c = (sel.a + sel.b) / 2, half = (view.b - view.a) * f / 2;
+  view.a = clamp(c - half, 0, buf.duration);
+  view.b = clamp(c + half, 0, buf.duration);
+  if (view.b - view.a < 0.05) view.b = view.a + 0.05;
+  draw();
+}
+$('zoomIn').addEventListener('click', function(){ zoom(0.5); });
+$('zoomOut').addEventListener('click', function(){ zoom(2); });
+$('zoomAll').addEventListener('click', function(){ view.a = 0; view.b = buf.duration; draw(); });
+
+/* ---------- 播放 ---------- */
+var playT = -1, playRaf = 0, playStart = 0;
+function stop(){
+  if (src){ try { src.stop(); } catch(e){} src = null; }
+  cancelAnimationFrame(playRaf);
+  playT = -1; looping = false;
+  $('btnLoop').classList.remove('on');
+  draw();
+}
+function play(loop){
+  stop();
+  var out = renderSelection();
+  src = ctx.createBufferSource();
+  src.buffer = out;
+  src.loop = !!loop;
+  src.connect(ctx.destination);
+  src.start();
+  looping = !!loop;
+  $('btnLoop').classList.toggle('on', looping);
+  playStart = ctx.currentTime;
+  var dur = out.duration;
+  (function follow(){
+    if (!src) return;
+    var e = ctx.currentTime - playStart;
+    if (!looping && e >= dur){ stop(); return; }
+    playT = sel.a + (looping ? (e % dur) : e) * getRate();
+    draw();
+    playRaf = requestAnimationFrame(follow);
+  })();
+}
+$('btnPlay').addEventListener('click', function(){ play(false); });
+$('btnLoop').addEventListener('click', function(){ if (looping) stop(); else play(true); });
+$('btnStop').addEventListener('click', stop);
+window.addEventListener('keydown', function(e){
+  if (e.code === 'Space' && buf && e.target.tagName !== 'INPUT'){
+    e.preventDefault();
+    if (src) stop(); else play(false);
+  }
+});
+
+/* ---------- 修飾參數 ---------- */
+function bindRange(id, vid, suffix, fn){
+  $(id).addEventListener('input', function(){
+    $(vid).innerHTML = '<b>' + this.value + '</b>' + suffix;
+    if (fn) fn();
+    estimateSize();
+  });
+}
+bindRange('fadeIn',  'fadeInV',  ' 毫秒');
+bindRange('fadeOut', 'fadeOutV', ' 毫秒');
+bindRange('gain',    'gainV',    '%');
+$('rate').addEventListener('input', function(){
+  var r = this.value / 100;
+  var note = r === 1 ? '（原速）' : (r > 1 ? '（更快更尖）' : '（更慢更低沉）');
+  $('rateV').innerHTML = '<b>' + r.toFixed(2) + '</b> 倍' + note;
+  updateLen();
+});
+$('rateReset').addEventListener('click', function(){
+  $('rate').value = 100;
+  $('rateV').innerHTML = '<b>1.00</b> 倍（原速）';
+  updateLen();
+});
+function getRate(){ return parseFloat($('rate').value) / 100; }
+function updateLen(){
+  $('selLen').textContent = ((sel.b - sel.a) / getRate()).toFixed(2);
+  estimateSize();
+}
+$('btnMono').addEventListener('click', function(){
+  mono = !mono;
+  $('monoV').textContent = '目前：' + (mono ? '單聲道' : '立體聲');
+  this.classList.toggle('on', mono);
+  estimateSize();
+});
+$('btnNorm').addEventListener('click', function(){
+  // 找出選取範圍裡的最大音量，換算成剛好不破音的倍率
+  var s = Math.floor(sel.a * buf.sampleRate), e = Math.floor(sel.b * buf.sampleRate);
+  var peak = 0;
+  for (var ch = 0; ch < buf.numberOfChannels; ch++){
+    var d = buf.getChannelData(ch);
+    for (var i = s; i < e; i++){ var v = Math.abs(d[i]); if (v > peak) peak = v; }
+  }
+  if (peak <= 0) return;
+  var g = Math.min(200, Math.floor(0.98 / peak * 100));
+  $('gain').value = g;
+  $('gainV').innerHTML = '<b>' + g + '</b>%';
+  estimateSize();
+});
+
+/* ---------- 把選取範圍算成新的音檔 ---------- */
+function renderSelection(){
+  var sr = buf.sampleRate;
+  var s0 = Math.floor(sel.a * sr), e0 = Math.floor(sel.b * sr);
+  var srcLen = Math.max(1, e0 - s0);
+  var rate = getRate();
+  var outLen = Math.max(1, Math.floor(srcLen / rate));   // 速率變快 → 長度變短
+  var chOut = mono ? 1 : buf.numberOfChannels;
+  var out = ctx.createBuffer(chOut, outLen, sr);
+
+  var g  = parseFloat($('gain').value) / 100;
+  var fi = Math.min(outLen, Math.floor(parseFloat($('fadeIn').value)  / 1000 * sr));
+  var fo = Math.min(outLen, Math.floor(parseFloat($('fadeOut').value) / 1000 * sr));
+
+  for (var c = 0; c < chOut; c++){
+    var dst = out.getChannelData(c);
+    var a0, b0;
+    if (mono && buf.numberOfChannels > 1){
+      a0 = buf.getChannelData(0); b0 = buf.getChannelData(1);
+    } else {
+      a0 = buf.getChannelData(Math.min(c, buf.numberOfChannels - 1)); b0 = null;
+    }
+
+    for (var i = 0; i < outLen; i++){
+      // 依速率重新取樣（中間值用線性內插，聽起來比較平順）
+      var pos = i * rate;
+      var p0  = Math.floor(pos), frac = pos - p0;
+      var k0  = s0 + p0, k1 = Math.min(s0 + p0 + 1, e0 - 1);
+      var v;
+      if (b0) v = ((a0[k0] + b0[k0]) / 2) * (1 - frac) + ((a0[k1] + b0[k1]) / 2) * frac;
+      else    v = a0[k0] * (1 - frac) + a0[k1] * frac;
+
+      v *= g;
+      if (fi > 0 && i < fi) v *= i / fi;
+      if (fo > 0 && i > outLen - fo) v *= (outLen - i) / fo;
+      dst[i] = Math.max(-1, Math.min(1, v));
+    }
+  }
+  return out;
+}
+
+/* ---------- 存成 WAV ---------- */
+function toWav(b){
+  var ch = b.numberOfChannels, len = b.length, sr = b.sampleRate;
+  var bytes = len * ch * 2;
+  var ab = new ArrayBuffer(44 + bytes);
+  var v = new DataView(ab);
+  function str(o, t){ for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
+  str(0, 'RIFF'); v.setUint32(4, 36 + bytes, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+  v.setUint16(22, ch, true); v.setUint32(24, sr, true);
+  v.setUint32(28, sr * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, bytes, true);
+  var o = 44;
+  for (var i = 0; i < len; i++){
+    for (var c = 0; c < ch; c++){
+      var x = Math.max(-1, Math.min(1, b.getChannelData(c)[i]));
+      v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7FFF, true);
+      o += 2;
+    }
+  }
+  return new Blob([ab], { type:'audio/wav' });
+}
+
+function estimateSize(){
+  if (!buf) return;
+  var len = (sel.b - sel.a) / getRate() * buf.sampleRate;
+  var ch = mono ? 1 : buf.numberOfChannels;
+  var mb = (len * ch * 2 + 44) / 1048576;
+  $('sizeInfo').innerHTML = '　預估檔案大小：<b>' + mb.toFixed(2) + ' MB</b>' +
+    (mb > 3 ? '　<span class="warn">（有點大，可以剪短一點或轉單聲道）</span>' : '');
+}
+
+/* =========================================================================
+   批次放大音量
+   ========================================================================= */
+var batch = [];          // { name, buffer, peak }
+var batchMono = false;
+
+$('dropBatch').addEventListener('click', function(){ $('batchFile').click(); });
+$('batchFile').addEventListener('change', function(){ loadBatch(this.files); });
+['dragenter','dragover'].forEach(function(ev){
+  $('dropBatch').addEventListener(ev, function(e){ e.preventDefault(); this.classList.add('hi'); });
+});
+['dragleave','drop'].forEach(function(ev){
+  $('dropBatch').addEventListener(ev, function(e){ e.preventDefault(); this.classList.remove('hi'); });
+});
+$('dropBatch').addEventListener('drop', function(e){ loadBatch(e.dataTransfer.files); });
+
+function loadBatch(files){
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  batch = [];
+  $('batchList').innerHTML = '讀取中…';
+  var list = Array.prototype.slice.call(files), done = 0;
+  if (!list.length) return;
+
+  list.forEach(function(file, idx){
+    var fr = new FileReader();
+    fr.onload = function(){
+      ctx.decodeAudioData(fr.result, function(b){
+        var peak = 0;
+        for (var c = 0; c < b.numberOfChannels; c++){
+          var d = b.getChannelData(c);
+          for (var i = 0; i < d.length; i++){ var v = Math.abs(d[i]); if (v > peak) peak = v; }
+        }
+        batch[idx] = { name:file.name.replace(/\.[^.]+$/, ''), buffer:b, peak:peak };
+        if (++done === list.length) renderBatch();
+      }, function(){
+        batch[idx] = { name:file.name, buffer:null, peak:0 };
+        if (++done === list.length) renderBatch();
+      });
+    };
+    fr.readAsArrayBuffer(file);
+  });
+}
+
+function batchGain(item){
+  var t = parseInt($('batchTarget').value, 10) / 100;
+  if (!item.buffer || item.peak <= 0) return 1;
+  return t / item.peak;
+}
+
+function renderBatch(){
+  var html = '';
+  batch.forEach(function(it){
+    if (!it) return;
+    if (!it.buffer){
+      html += '<div class="batchRow"><span class="nm">' + it.name +
+              '</span><span class="pk warn">讀不出來</span></div>';
+      return;
+    }
+    var g = batchGain(it);
+    html += '<div class="batchRow">' +
+      '<span class="nm">' + it.name + '</span>' +
+      '<span class="pk">原本 ' + (it.peak * 100).toFixed(0) + '%</span>' +
+      '<span class="gn">× ' + g.toFixed(2) + '</span></div>';
+  });
+  $('batchList').innerHTML = html;
+  var n = batch.filter(function(x){ return x && x.buffer; }).length;
+  $('batchSave').disabled = (n === 0);
+  $('batchInfo').textContent = n ? '　共 ' + n + ' 個檔案' : '';
+}
+
+$('batchTarget').addEventListener('input', function(){
+  $('batchTargetV').innerHTML = '<b>' + this.value + '</b>%（建議 90~95，留一點餘裕不破音）';
+  if (batch.length) renderBatch();
+});
+$('batchMono').addEventListener('click', function(){
+  batchMono = !batchMono;
+  this.classList.toggle('on', batchMono);
+  $('batchMonoV').textContent = '目前：' + (batchMono ? '轉成單聲道' : '保持原樣');
+});
+
+$('batchSave').addEventListener('click', function(){
+  var items = batch.filter(function(x){ return x && x.buffer; });
+  items.forEach(function(it, i){
+    setTimeout(function(){
+      var b = it.buffer, g = batchGain(it);
+      var chOut = batchMono ? 1 : b.numberOfChannels;
+      var out = ctx.createBuffer(chOut, b.length, b.sampleRate);
+      for (var c = 0; c < chOut; c++){
+        var dst = out.getChannelData(c);
+        if (batchMono && b.numberOfChannels > 1){
+          var a0 = b.getChannelData(0), b0 = b.getChannelData(1);
+          for (var k = 0; k < b.length; k++)
+            dst[k] = Math.max(-1, Math.min(1, (a0[k] + b0[k]) / 2 * g));
+        } else {
+          var sd = b.getChannelData(Math.min(c, b.numberOfChannels - 1));
+          for (var k2 = 0; k2 < b.length; k2++)
+            dst[k2] = Math.max(-1, Math.min(1, sd[k2] * g));
+        }
+      }
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(toWav(out));
+      a.download = it.name + '.wav';
+      a.click();
+      setTimeout(function(){ URL.revokeObjectURL(a.href); }, 3000);
+    }, i * 350);          // 錯開一點，瀏覽器才不會擋掉
+  });
+});
+
+$('preset').addEventListener('change', function(){
+  if (this.value) $('outName').value = this.value;
+});
+$('btnSave').addEventListener('click', function(){
+  var blob = toWav(renderSelection());
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = ($('outName').value || 'output') + '.wav';
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+});
+</script>
+</body>
+</html>
