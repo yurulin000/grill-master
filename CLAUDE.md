@@ -68,7 +68,7 @@
 ## 目前的素材
 - `BG.png` 完整場景（夜空／101／月亮／燈串／食材架／烤爐／烤網／面板／檯面）
 - `logo.png` 標題
-- `_0000~_0004_button-*.png` 五顆按鈕（burger / bet / turbo / auto / spin）
+- `btn_menu / btn_bet / btn_spin / btn_turbo / btn_auto .png` 五顆按鈕
 - `shelf_icon_01~06.png` 架上六樣食材（整畫布圖層）
 - `icon_01~06-perfect.png`、`icon_01~06-Burnt.png` 烤網上的食材（已裁切）
 - 對應：01 吐司 / 02 玉米 / 03 香腸 / 04 蝦子 / 05 五花肉 / 06 魷魚
