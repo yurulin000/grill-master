@@ -1205,7 +1205,7 @@ function startCooking(){
   Snd.startSizzle();
   Snd.setAmbient(AMB_COOK);        // 烤的時候讓位給滋滋聲
   dimShelf(true);
-  setPanel(FOODS[G.foodIdx].name, '押 $' + money0(G.stake));
+  setPanel('押 $' + money0(G.stake), '$' + money0(G.stake));
   refreshUI();
 }
 
@@ -1232,7 +1232,8 @@ function loop(now){
       burn();
     } else {
       $('mulBig').textContent = mulTxt(G.mul);
-      $('btnMainTxt').innerHTML = '夾起來<small>$' + money0(G.stake * G.mul) + '</small>';
+      // 現在收手能拿多少，即時顯示在螢幕面板上
+      $('panelScore').textContent = '$' + money0(G.stake * G.mul);
       updateDoneness();
       Snd.setSizzle(Math.min(1, (G.mul - 1) / 4));   // 越烤越大聲
       if (G.auto.on && G.mul >= G.auto.target) collect();
@@ -1745,7 +1746,7 @@ function refreshUI(){
   t.classList.remove('two');
   if (G.phase === 'cooking'){
     b.classList.add('collect');
-    t.classList.add('two');
+    t.textContent = '夾起來';          // 金額改在螢幕面板顯示，按鈕留大字就好
   } else if (G.phase === 'ready'){
     t.textContent = '開始烤';
   } else {
